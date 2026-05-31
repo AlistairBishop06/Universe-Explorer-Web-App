@@ -1,0 +1,47 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Default",
+      "description": "Portable default build using the host compiler.",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/default",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "OC_BUILD_TESTS": "ON",
+        "OC_ENABLE_VULKAN": "OFF"
+      }
+    },
+    {
+      "name": "vulkan",
+      "displayName": "Vulkan",
+      "description": "Build with the Vulkan backend enabled. Requires Vulkan SDK.",
+      "inherits": "default",
+      "binaryDir": "${sourceDir}/build/vulkan",
+      "cacheVariables": {
+        "OC_ENABLE_VULKAN": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default"
+    },
+    {
+      "name": "vulkan",
+      "configurePreset": "vulkan"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "default",
+      "configurePreset": "default",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

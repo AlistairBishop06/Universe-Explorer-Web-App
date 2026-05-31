@@ -1,0 +1,38 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(ObservableCosmos
+  VERSION 0.1.0
+  DESCRIPTION "A scalable desktop universe simulation engine foundation"
+  LANGUAGES CXX
+)
+
+option(OC_ENABLE_VULKAN "Build the Vulkan renderer backend. Requires Vulkan SDK." OFF)
+option(OC_BUILD_TESTS "Build deterministic core tests." ON)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+add_subdirectory(src/engine)
+
+add_executable(observable_explorer
+  src/apps/Explorer/main.cpp
+)
+
+target_link_libraries(observable_explorer
+  PRIVATE observable_engine
+)
+
+if (OC_BUILD_TESTS)
+  enable_testing()
+  add_executable(observable_core_tests
+    tests/test_generation.cpp
+  )
+  target_link_libraries(observable_core_tests PRIVATE observable_engine)
+  add_test(NAME observable_core_tests COMMAND observable_core_tests)
+endif()
+

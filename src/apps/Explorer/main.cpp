@@ -1,0 +1,36 @@
+#include "engine/core/Application.hpp"
+#include "engine/core/Log.hpp"
+
+#include <string>
+#include <string_view>
+
+namespace {
+
+bool argEquals(char* arg, std::string_view expected) {
+  return std::string_view(arg) == expected;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  oc::ApplicationConfig config;
+
+  for (int i = 1; i < argc; ++i) {
+    if (argEquals(argv[i], "--vulkan")) {
+      config.renderer.backend = oc::RendererBackend::Vulkan;
+    } else if (argEquals(argv[i], "--headless")) {
+      config.visual = false;
+    } else if (argEquals(argv[i], "--stars") && i + 1 < argc) {
+      config.starSampleBudget = static_cast<std::size_t>(std::stoull(argv[++i]));
+    } else if (argEquals(argv[i], "--seed") && i + 1 < argc) {
+      config.universeSeed = static_cast<oc::u64>(std::stoull(argv[++i]));
+    } else if (argEquals(argv[i], "--width") && i + 1 < argc) {
+      config.windowWidth = static_cast<oc::u32>(std::stoul(argv[++i]));
+    } else if (argEquals(argv[i], "--height") && i + 1 < argc) {
+      config.windowHeight = static_cast<oc::u32>(std::stoul(argv[++i]));
+    }
+  }
+
+  oc::Application app(config);
+  return app.run();
+}

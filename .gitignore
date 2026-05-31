@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output
+build/
+dist/
+out/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Compiled files
+*.obj
+*.pdb
+*.ilk
+
+# Logs
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
