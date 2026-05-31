@@ -234,10 +234,10 @@ const SoftwareFrame& UniverseView::render(u32 width, u32 height) {
   frame_.text.clear();
   projection_ = {width, height, 1.0471975512, 0.05};
 
-  clearBackground();
   if (scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) {
     drawAtmosphereAndSurfaceView();
   } else {
+    clearBackground();
     drawScaleGrid();
     drawGalaxyPointCloud();
     drawSelectedSystem3D();
@@ -747,6 +747,23 @@ void UniverseView::drawAtmosphereAndSurfaceView() {
   const bool nearSurface = scaleBand_ == ExplorerScaleBand::Surface;
   const int width = static_cast<int>(frame_.width);
   const int height = static_cast<int>(frame_.height);
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  auto writeSolidRect = [this, width, height](int x0, int y0, int x1, int y1, u32 color) {
+    x0 = std::clamp(x0, 0, width);
+    x1 = std::clamp(x1, 0, width);
+    y0 = std::clamp(y0, 0, height);
+    y1 = std::clamp(y1, 0, height);
+    for (int y = y0; y < y1; ++y) {
+      const std::size_t row = static_cast<std::size_t>(y) * frame_.width;
+      for (int x = x0; x < x1; ++x) {
+        frame_.pixelsRgb[row + static_cast<std::size_t>(x)] = color;
+      }
+    }
+  };
+
   const int horizonY = std::clamp(
     static_cast<int>(std::lround(static_cast<double>(height) * (nearSurface ? 0.55 : 0.50) + pitchRadians_ * height * 0.55)),
     height / 5,
@@ -761,15 +778,17 @@ void UniverseView::drawAtmosphereAndSurfaceView() {
   const u32 groundBase = terrainBaseColor(planet->type);
 
   for (int y = 0; y < height; ++y) {
-    if (y < horizonY) {
-      const double t = static_cast<double>(y) / static_cast<double>(std::max(1, horizonY));
-      const u8 r = static_cast<u8>(std::lerp(red(zenith), red(horizon), t));
-      const u8 g = static_cast<u8>(std::lerp(green(zenith), green(horizon), t));
-      const u8 b = static_cast<u8>(std::lerp(blue(zenith), blue(horizon), t));
-      const u32 color = rgb(r, g, b);
-      for (int x = 0; x < width; ++x) {
-        frame_.pixelsRgb[static_cast<std::size_t>(y) * frame_.width + static_cast<std::size_t>(x)] = color;
-      }
+    const double t = y < horizonY
+      ? static_cast<double>(y) / static_cast<double>(std::max(1, horizonY))
+      : 1.0 + static_cast<double>(y - horizonY) / static_cast<double>(std::max(1, height - horizonY)) * 0.18;
+    const double clamped = std::clamp(t, 0.0, 1.0);
+    const u8 r = static_cast<u8>(std::lerp(red(zenith), red(horizon), clamped));
+    const u8 g = static_cast<u8>(std::lerp(green(zenith), green(horizon), clamped));
+    const u8 b = static_cast<u8>(std::lerp(blue(zenith), blue(horizon), clamped));
+    const u32 color = y < horizonY ? rgb(r, g, b) : scaleColor(horizon, 0.86);
+    const std::size_t row = static_cast<std::size_t>(y) * frame_.width;
+    for (int x = 0; x < width; ++x) {
+      frame_.pixelsRgb[row + static_cast<std::size_t>(x)] = color;
     }
   }
 
@@ -779,32 +798,47 @@ void UniverseView::drawAtmosphereAndSurfaceView() {
   const Vec3d tangentRight = safeNormalized(cross(tangentForward, up), {1.0, 0.0, 0.0});
   const double altitudeScale = std::clamp(altitude / std::max(1.0, atmosphereHeight), 0.0, 1.0);
 
-  std::vector<int> ridge(static_cast<std::size_t>(std::max(0, width)), horizonY);
-  for (int x = 0; x < width; ++x) {
+  const int blockSize = nearSurface
+    ? std::max(5, std::max(width / 180, height / 110))
+    : std::max(6, std::max(width / 170, height / 100));
+  const int columns = std::max(1, (width + blockSize - 1) / blockSize);
+  const int rows = std::max(1, (height + blockSize - 1) / blockSize);
+
+  std::vector<int> ridge(static_cast<std::size_t>(columns), horizonY);
+  for (int col = 0; col < columns; ++col) {
+    const int x = std::min(width - 1, col * blockSize + blockSize / 2);
     const double sx = (static_cast<double>(x) / static_cast<double>(std::max(1, width - 1)) - 0.5) * 2.0;
     const Vec3d sampleUnit = safeNormalized(up + tangentRight * (sx * 0.055) + tangentForward * 0.035, up);
     const double mountain = fbmNoise3D(sampleUnit * 36.0, hashCombine(planet->terrainSeed, 91), 5, 2.0, 0.52);
     const double ridgePixels = (nearSurface ? 42.0 : 22.0) * (0.45 + atmosphereAmount) * std::max(0.0, mountain);
-    ridge[static_cast<std::size_t>(x)] = std::clamp(static_cast<int>(std::lround(horizonY - ridgePixels)), 0, height - 1);
+    ridge[static_cast<std::size_t>(col)] = std::clamp(static_cast<int>(std::lround(horizonY - ridgePixels)), 0, height - 1);
   }
 
-  for (int y = 0; y < height; ++y) {
-    for (int x = 0; x < width; ++x) {
-      const int ridgeY = ridge[static_cast<std::size_t>(x)];
-      if (y < ridgeY) {
+  for (int rowBlock = 0; rowBlock < rows; ++rowBlock) {
+    const int y0 = rowBlock * blockSize;
+    const int y1 = std::min(height, y0 + blockSize);
+    const int sampleY = std::min(height - 1, y0 + blockSize / 2);
+
+    for (int col = 0; col < columns; ++col) {
+      const int x0 = col * blockSize;
+      const int x1 = std::min(width, x0 + blockSize);
+      const int sampleX = std::min(width - 1, x0 + blockSize / 2);
+      const int ridgeY = ridge[static_cast<std::size_t>(col)];
+      if (y1 <= ridgeY) {
         continue;
       }
 
-      const double depth = static_cast<double>(y - ridgeY) / static_cast<double>(std::max(1, height - ridgeY));
-      const double sx = (static_cast<double>(x) / static_cast<double>(std::max(1, width - 1)) - 0.5) * 2.0;
+      const int fillY0 = std::max(y0, ridgeY);
+      const double depth = static_cast<double>(sampleY - ridgeY) / static_cast<double>(std::max(1, height - ridgeY));
+      const double sx = (static_cast<double>(sampleX) / static_cast<double>(std::max(1, width - 1)) - 0.5) * 2.0;
       const Vec3d sampleUnit = safeNormalized(
         up +
           tangentRight * (sx * (0.018 + depth * 0.075)) +
           tangentForward * (0.02 + depth * (nearSurface ? 0.16 : 0.08)),
         up);
       const double roughness = fbmNoise3D(sampleUnit * (nearSurface ? 420.0 : 160.0), hashCombine(planet->terrainSeed, 73), 4, 2.1, 0.5);
-      const double shade = std::clamp(0.42 + depth * 0.5 + roughness * 0.18 - altitudeScale * 0.16, 0.18, 1.12);
-      frame_.pixelsRgb[static_cast<std::size_t>(y) * frame_.width + static_cast<std::size_t>(x)] = scaleColor(groundBase, shade);
+      const double shade = std::clamp(0.42 + std::max(0.0, depth) * 0.5 + roughness * 0.18 - altitudeScale * 0.16, 0.18, 1.12);
+      writeSolidRect(x0, fillY0, x1, y1, scaleColor(groundBase, shade));
     }
   }
 
