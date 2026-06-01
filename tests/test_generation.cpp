@@ -4,6 +4,7 @@
 #include "engine/terrain/PlanetTerrain.hpp"
 #include "engine/universe/GalaxyGenerator.hpp"
 #include "engine/universe/StarSystemGenerator.hpp"
+#include "engine/universe/UniverseGenerator.hpp"
 #include "engine/visual/CameraMath.hpp"
 
 #include <cassert>
@@ -14,6 +15,15 @@ int main() {
   oc::GalaxyParams params;
   params.seed = 42;
   oc::GalaxyGenerator galaxy(params);
+
+  oc::UniverseGenerator universe({42});
+  const auto galaxies = universe.generateGalaxyCatalog(0, 128);
+  assert(galaxies.size() == 128);
+  assert(galaxies.front().positionMeters.lengthSquared() == 0.0);
+  const oc::GeneratedGalaxy galaxyA = universe.generateGalaxy(12);
+  const oc::GeneratedGalaxy galaxyB = universe.generateGalaxy(12);
+  assert(galaxyA.id == galaxyB.id);
+  assert(galaxyA.positionMeters.x == galaxyB.positionMeters.x);
 
   const oc::GeneratedStar a = galaxy.generateStar(1234);
   const oc::GeneratedStar b = galaxy.generateStar(1234);

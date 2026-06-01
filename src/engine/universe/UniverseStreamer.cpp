@@ -2,6 +2,7 @@
 
 #include "engine/universe/GalaxyGenerator.hpp"
 #include "engine/universe/StarSystemGenerator.hpp"
+#include "engine/universe/UniverseGenerator.hpp"
 
 #include <algorithm>
 
@@ -12,14 +13,17 @@ UniverseStreamer::UniverseStreamer(ThreadPool& jobs)
 
 std::future<StreamSnapshot> UniverseStreamer::requestAround(StreamRequest request) {
   return jobs_.submit([request]() {
-    GalaxyParams galaxyParams;
-    galaxyParams.seed = request.universeSeed;
-
-    GalaxyGenerator galaxy(galaxyParams);
-    StarSystemGenerator systems(request.universeSeed);
+    UniverseGenerator universe({request.universeSeed});
 
     StreamSnapshot snapshot;
     snapshot.universeSeed = request.universeSeed;
+    snapshot.galaxyCatalog = universe.generateGalaxyCatalog(request.startGalaxyIndex, request.galaxyBudget);
+
+    const GeneratedGalaxy activeGalaxy = snapshot.galaxyCatalog.empty()
+      ? universe.generateGalaxy(0)
+      : snapshot.galaxyCatalog.front();
+    GalaxyGenerator galaxy(galaxyParamsFor(activeGalaxy));
+    StarSystemGenerator systems(activeGalaxy.seed);
     snapshot.starCatalog = galaxy.generateCatalogWindow(request.startStarIndex, request.starBudget);
 
     const std::size_t systemCount = std::min(request.resolvedSystemBudget, snapshot.starCatalog.size());

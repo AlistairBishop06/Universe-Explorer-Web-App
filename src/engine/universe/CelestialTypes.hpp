@@ -57,6 +57,18 @@ struct GalaxyParams {
   double centralBlackHoleMassSolar{4.1e6};
 };
 
+struct GeneratedGalaxy {
+  u64 id{};
+  u64 seed{};
+  std::string name;
+  GalaxyType type{GalaxyType::Spiral};
+  Vec3d positionMeters{};
+  double radiusMeters{60'000.0 * units::lightYear};
+  double luminosity{};
+  u32 armCount{4};
+  u64 estimatedStarCount{180'000'000'000ull};
+};
+
 struct GeneratedStar {
   u64 id{};
   u64 systemSeed{};
@@ -95,6 +107,6 @@ struct StarSystem {
 
 const char* starClassName(StarClass value);
 const char* planetTypeName(PlanetType value);
+const char* galaxyTypeName(GalaxyType value);
 
 } // namespace oc
-

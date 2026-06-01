@@ -12,6 +12,7 @@ add_library(observable_engine STATIC
   terrain/PlanetTerrain.cpp
   universe/GalaxyGenerator.cpp
   universe/StarSystemGenerator.cpp
+  universe/UniverseGenerator.cpp
   universe/UniverseStreamer.cpp
   visual/CameraMath.cpp
   visual/UniverseView.cpp

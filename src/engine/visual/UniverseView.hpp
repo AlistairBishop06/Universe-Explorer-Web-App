@@ -3,7 +3,9 @@
 #include "engine/core/Types.hpp"
 #include "engine/math/Coordinate.hpp"
 #include "engine/universe/CelestialTypes.hpp"
+#include "engine/universe/GalaxyGenerator.hpp"
 #include "engine/universe/StarSystemGenerator.hpp"
+#include "engine/universe/UniverseGenerator.hpp"
 #include "engine/universe/UniverseStreamer.hpp"
 #include "engine/visual/CameraMath.hpp"
 #include "engine/visual/SoftwareFrame.hpp"
@@ -14,6 +16,7 @@
 namespace oc {
 
 enum class ExplorerScaleBand {
+  Universe,
   Galaxy,
   StarSystem,
   PlanetaryOrbit,
@@ -34,6 +37,7 @@ struct VisualInput {
   bool travelToTarget{};
   bool toggleTimePaused{};
   bool resetView{};
+  bool requestUniverseBand{};
   bool requestGalaxyBand{};
   bool requestSystemBand{};
   bool requestPlanetBand{};
@@ -79,13 +83,18 @@ private:
   void updateScaleBand();
   void updatePlanetaryAltitudeConstraints();
   void toggleTimePaused();
+  void startTravelToSelectedGalaxy();
   void startTravelToBand(ExplorerScaleBand requestedBand);
   void startTravelToTarget();
   void orientToward(const UniversalPosition& target, double blend);
   void resolveActiveSystem(std::size_t starCatalogIndex);
+  void resolveActiveGalaxy(std::size_t galaxyCatalogIndex);
+  std::size_t nearestGalaxyCatalogIndex(double& outDistanceMeters) const;
   std::size_t nearestStarCatalogIndex(double& outDistanceMeters) const;
   std::size_t nearestPlanetIndex(const StarSystem& system, double& outDistanceMeters) const;
 
+  UniversalPosition galaxyPosition(const GeneratedGalaxy& galaxy) const;
+  UniversalPosition activeGalaxyPosition() const;
   UniversalPosition positionFromGalaxyMeters(const Vec3d& galaxyMeters) const;
   UniversalPosition offsetPosition(const UniversalPosition& origin, const Vec3d& offsetMeters) const;
   UniversalPosition selectedStarPosition() const;
@@ -97,10 +106,13 @@ private:
   Vec3d cameraRelativeMeters(const UniversalPosition& position) const;
 
   BodyRenderPoint projectBody(const UniversalPosition& position, double radiusMeters, double minimumPixels, double maximumPixels) const;
+  BodyRenderPoint projectGalaxyProxy(const GeneratedGalaxy& galaxy) const;
   BodyRenderPoint projectGalaxyPoint(const GeneratedStar& star) const;
 
   void clearBackground();
   void drawAtmosphereAndSurfaceView();
+  void drawUniverseGalaxies();
+  void drawUniverseGrid();
   void drawGalaxyPointCloud();
   void drawScaleGrid();
   void drawSelectedSystem3D();
@@ -134,6 +146,7 @@ private:
   double simulationTimeSeconds_{0.0};
   double selectionCooldownSeconds_{0.0};
   double timeToggleCooldownSeconds_{0.0};
+  double nearestGalaxyDistanceMeters_{std::numeric_limits<double>::infinity()};
   double nearestStarDistanceMeters_{std::numeric_limits<double>::infinity()};
   double nearestPlanetDistanceMeters_{std::numeric_limits<double>::infinity()};
   double selectedPlanetAltitudeMeters_{std::numeric_limits<double>::infinity()};
@@ -141,8 +154,12 @@ private:
   bool timePaused_{false};
   bool traveling_{false};
   UniversalPosition travelTarget_{};
-  ExplorerScaleBand travelTargetBand_{ExplorerScaleBand::Galaxy};
-  ExplorerScaleBand scaleBand_{ExplorerScaleBand::Galaxy};
+  ExplorerScaleBand travelTargetBand_{ExplorerScaleBand::Universe};
+  ExplorerScaleBand scaleBand_{ExplorerScaleBand::Universe};
+  GeneratedGalaxy activeGalaxy_{};
+  bool activeGalaxyValid_{false};
+  std::size_t activeGalaxyCatalogIndex_{0};
+  std::size_t selectedGalaxyIndex_{0};
   StarSystem activeSystem_{};
   bool activeSystemValid_{false};
   std::size_t activeStarCatalogIndex_{0};

@@ -19,7 +19,8 @@ namespace {
 
 std::string describeSnapshot(const StreamSnapshot& snapshot) {
   std::ostringstream stream;
-  stream << "streamed " << snapshot.starCatalog.size() << " star proxies, "
+  stream << "streamed " << snapshot.galaxyCatalog.size() << " galaxy proxies, "
+         << snapshot.starCatalog.size() << " star proxies, "
          << snapshot.resolvedSystems.size() << " resolved systems, "
          << snapshot.terrainKeys.size() << " terrain LOD keys";
 
@@ -74,11 +75,12 @@ VisualInput collectVisualInput(NativeWindow& window) {
   input.travelToTarget = window.isKeyDown(Key::T);
   input.toggleTimePaused = window.isKeyDown(Key::P);
   input.resetView = window.isKeyDown(Key::R);
-  input.requestGalaxyBand = window.isKeyDown(Key::Digit1);
-  input.requestSystemBand = window.isKeyDown(Key::Digit2);
-  input.requestPlanetBand = window.isKeyDown(Key::Digit3);
-  input.requestAtmosphereBand = window.isKeyDown(Key::Digit4);
-  input.requestSurfaceBand = window.isKeyDown(Key::Digit5);
+  input.requestUniverseBand = window.isKeyDown(Key::Digit1);
+  input.requestGalaxyBand = window.isKeyDown(Key::Digit2);
+  input.requestSystemBand = window.isKeyDown(Key::Digit3);
+  input.requestPlanetBand = window.isKeyDown(Key::Digit4);
+  input.requestAtmosphereBand = window.isKeyDown(Key::Digit5);
+  input.requestSurfaceBand = window.isKeyDown(Key::Digit6);
   input.fast = window.isKeyDown(Key::Shift);
   input.leftClick = window.consumeLeftClick();
   const MousePosition mousePosition = window.mousePosition();

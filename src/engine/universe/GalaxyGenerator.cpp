@@ -161,7 +161,6 @@ const char* planetTypeName(PlanetType value) {
   }
   return "Unknown";
 }
-
 GalaxyGenerator::GalaxyGenerator(GalaxyParams params)
   : params_(params) {
   params_.armCount = std::max<u32>(1, params_.armCount);
@@ -217,4 +216,3 @@ std::vector<GeneratedStar> GalaxyGenerator::generateCatalogWindow(u64 startIndex
 }
 
 } // namespace oc
-

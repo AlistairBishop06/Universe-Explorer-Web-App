@@ -49,9 +49,9 @@ Current visual controls:
 - `A` / `D`: strafe
 - `Space` / `Ctrl`: move vertically
 - hold right mouse and drag, or use arrow keys: look around
-- `Q` / `E`: cycle target systems in galaxy view, or planets in system/orbit view
+- `Q` / `E`: cycle galaxies in universe view, systems in galaxy view, or planets in system/orbit view
 - `T`: smooth travel toward the selected target
-- `1` / `2` / `3` / `4` / `5`: travel to galaxy, star-system, planetary orbit, atmosphere, or surface scale
+- `1` / `2` / `3` / `4` / `5` / `6`: travel to universe, galaxy, star-system, planetary orbit, atmosphere, or surface scale
 - `P` or the HUD button: pause/resume simulation time
 - mouse wheel: adjust camera speed
 - `R`: reset view
@@ -59,9 +59,11 @@ Current visual controls:
 
 Scale behavior:
 
+- The top-level view now renders thousands of deterministic galaxy proxies across a large universe-scale volume.
+- Flying or travelling into a selected galaxy switches to the detailed generated star catalog for that galaxy.
 - Flying near any generated star dot now resolves that star into a deterministic solar system.
 - Inside a resolved system, flying near a planet makes that planet the active planetary target.
-- The transition is representation-based: the same generated star/system/planet identity is refined from galaxy point to star-system orbits to planet-scale sphere, atmosphere, and ground-level view.
+- The transition is representation-based: galaxy proxy to generated galaxy star field to star-system orbits to planet-scale sphere, atmosphere, and ground-level view.
 
 Current limitations:
 

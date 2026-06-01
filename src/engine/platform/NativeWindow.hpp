@@ -26,6 +26,7 @@ enum class Key {
   Digit3,
   Digit4,
   Digit5,
+  Digit6,
   Up,
   Down,
   Left,

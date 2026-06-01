@@ -92,6 +92,18 @@ u32 planetColor(PlanetType type) {
   return 0xffffffu;
 }
 
+u32 galaxyColor(GalaxyType type) {
+  switch (type) {
+  case GalaxyType::Spiral:
+    return 0xcfdcffu;
+  case GalaxyType::Elliptical:
+    return 0xffd8a5u;
+  case GalaxyType::Irregular:
+    return 0x9fd7ffu;
+  }
+  return 0xffffffu;
+}
+
 std::string formatFixed(double value, int precision) {
   std::ostringstream stream;
   stream << std::fixed << std::setprecision(precision) << value;
@@ -162,6 +174,8 @@ u32 terrainBaseColor(PlanetType type) {
 
 const char* explorerScaleBandName(ExplorerScaleBand band) {
   switch (band) {
+  case ExplorerScaleBand::Universe:
+    return "Universe";
   case ExplorerScaleBand::Galaxy:
     return "Galaxy";
   case ExplorerScaleBand::StarSystem:
@@ -179,7 +193,9 @@ const char* explorerScaleBandName(ExplorerScaleBand band) {
 UniverseView::UniverseView(StreamSnapshot snapshot)
   : snapshot_(std::move(snapshot)),
     systemGenerator_(snapshot_.universeSeed) {
-  if (!snapshot_.starCatalog.empty()) {
+  if (!snapshot_.galaxyCatalog.empty()) {
+    resolveActiveGalaxy(0);
+  } else if (!snapshot_.starCatalog.empty()) {
     resolveActiveSystem(0);
   }
   resetCamera();
@@ -200,7 +216,9 @@ void UniverseView::update(double deltaSeconds, const VisualInput& input) {
   updateProximitySelection();
   updateSelection(deltaSeconds, input);
 
-  if (input.requestGalaxyBand) {
+  if (input.requestUniverseBand) {
+    startTravelToBand(ExplorerScaleBand::Universe);
+  } else if (input.requestGalaxyBand) {
     startTravelToBand(ExplorerScaleBand::Galaxy);
   } else if (input.requestSystemBand) {
     startTravelToBand(ExplorerScaleBand::StarSystem);
@@ -236,6 +254,10 @@ const SoftwareFrame& UniverseView::render(u32 width, u32 height) {
 
   if (scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) {
     drawAtmosphereAndSurfaceView();
+  } else if (scaleBand_ == ExplorerScaleBand::Universe) {
+    clearBackground();
+    drawUniverseGrid();
+    drawUniverseGalaxies();
   } else {
     clearBackground();
     drawScaleGrid();
@@ -249,7 +271,7 @@ const SoftwareFrame& UniverseView::render(u32 width, u32 height) {
 
 void UniverseView::resetCamera() {
   UniversalPosition overview;
-  overview.localMeters = {0.0, 10'000.0 * units::lightYear, -86'000.0 * units::lightYear};
+  overview.localMeters = {0.0, 12'000'000.0 * units::lightYear, -96'000'000.0 * units::lightYear};
   cameraPosition_ = coordinates_.normalize(overview);
   cameraVelocityMetersPerSecond_ = {};
   yawRadians_ = 0.0;
@@ -281,7 +303,14 @@ void UniverseView::updateSelection(double deltaSeconds, const VisualInput& input
     return;
   }
 
-  if (scaleBand_ == ExplorerScaleBand::Galaxy && !snapshot_.starCatalog.empty()) {
+  if (scaleBand_ == ExplorerScaleBand::Universe && !snapshot_.galaxyCatalog.empty()) {
+    if (cycleNext) {
+      selectedGalaxyIndex_ = (selectedGalaxyIndex_ + 1u) % snapshot_.galaxyCatalog.size();
+    } else {
+      selectedGalaxyIndex_ = selectedGalaxyIndex_ == 0 ? snapshot_.galaxyCatalog.size() - 1u : selectedGalaxyIndex_ - 1u;
+    }
+    resolveActiveGalaxy(selectedGalaxyIndex_);
+  } else if (scaleBand_ == ExplorerScaleBand::Galaxy && !snapshot_.starCatalog.empty()) {
     if (cycleNext) {
       selectedSystemIndex_ = (selectedSystemIndex_ + 1u) % snapshot_.starCatalog.size();
     } else {
@@ -314,13 +343,16 @@ void UniverseView::updateCamera(double deltaSeconds, const VisualInput& input) {
 
   const CameraBasis basis = makeCameraBasis(yawRadians_, pitchRadians_);
   double bandBaseSpeed =
+    scaleBand_ == ExplorerScaleBand::Universe ? 3'000'000.0 * units::lightYear :
     scaleBand_ == ExplorerScaleBand::Galaxy ? 3200.0 * units::lightYear :
     scaleBand_ == ExplorerScaleBand::StarSystem ? 2.0 * units::astronomicalUnit :
     scaleBand_ == ExplorerScaleBand::PlanetaryOrbit ? 450.0 * units::kilometer :
     scaleBand_ == ExplorerScaleBand::Atmosphere ? 12.0 * units::kilometer :
     35.0;
 
-  if (scaleBand_ == ExplorerScaleBand::Galaxy && std::isfinite(nearestStarDistanceMeters_) && nearestStarDistanceMeters_ < 120.0 * units::lightYear) {
+  if (scaleBand_ == ExplorerScaleBand::Universe && std::isfinite(nearestGalaxyDistanceMeters_) && nearestGalaxyDistanceMeters_ < 8'000'000.0 * units::lightYear) {
+    bandBaseSpeed = std::clamp(nearestGalaxyDistanceMeters_ * 0.30, 1500.0 * units::lightYear, 3'000'000.0 * units::lightYear);
+  } else if (scaleBand_ == ExplorerScaleBand::Galaxy && std::isfinite(nearestStarDistanceMeters_) && nearestStarDistanceMeters_ < 120.0 * units::lightYear) {
     bandBaseSpeed = std::clamp(nearestStarDistanceMeters_ * 0.35, 0.25 * units::astronomicalUnit, 3200.0 * units::lightYear);
   } else if (scaleBand_ == ExplorerScaleBand::StarSystem) {
     const double activeStarDistance = lengthOrZero(cameraRelativeMeters(selectedStarPosition()));
@@ -370,7 +402,8 @@ void UniverseView::updateTravel(double deltaSeconds) {
   const Vec3d relative = coordinates_.cameraRelativeMeters(travelTarget_, cameraPosition_);
   const double distance = lengthOrZero(relative);
   const double tolerance =
-    travelTargetBand_ == ExplorerScaleBand::Galaxy ? 50.0 * units::lightYear :
+    travelTargetBand_ == ExplorerScaleBand::Universe ? 20'000.0 * units::lightYear :
+    travelTargetBand_ == ExplorerScaleBand::Galaxy ? 5'000.0 * units::lightYear :
     travelTargetBand_ == ExplorerScaleBand::StarSystem ? 0.02 * units::astronomicalUnit :
     travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ? std::max(100'000.0, selectedPlanet() ? selectedPlanet()->radiusMeters * 0.04 : 100'000.0) :
     travelTargetBand_ == ExplorerScaleBand::Atmosphere ? 2'000.0 :
@@ -384,6 +417,7 @@ void UniverseView::updateTravel(double deltaSeconds) {
   }
 
   const double travelRate =
+    travelTargetBand_ == ExplorerScaleBand::Universe ? 0.85 :
     travelTargetBand_ == ExplorerScaleBand::Galaxy ? 1.05 :
     travelTargetBand_ == ExplorerScaleBand::StarSystem ? 1.45 :
     travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ? 2.0 :
@@ -395,6 +429,21 @@ void UniverseView::updateTravel(double deltaSeconds) {
 }
 
 void UniverseView::updateProximitySelection() {
+  double nearestGalaxyDistance = std::numeric_limits<double>::infinity();
+  const std::size_t nearestGalaxy = nearestGalaxyCatalogIndex(nearestGalaxyDistance);
+  nearestGalaxyDistanceMeters_ = nearestGalaxyDistance;
+
+  if (nearestGalaxy != std::numeric_limits<std::size_t>::max()) {
+    const bool shouldResolveNearest =
+      !activeGalaxyValid_ ||
+      nearestGalaxyDistance < 1'200'000.0 * units::lightYear ||
+      activeGalaxyCatalogIndex_ >= snapshot_.galaxyCatalog.size();
+
+    if (shouldResolveNearest && nearestGalaxy != activeGalaxyCatalogIndex_) {
+      resolveActiveGalaxy(nearestGalaxy);
+    }
+  }
+
   double nearestStarDistance = std::numeric_limits<double>::infinity();
   const std::size_t nearestStar = nearestStarCatalogIndex(nearestStarDistance);
   nearestStarDistanceMeters_ = nearestStarDistance;
@@ -459,7 +508,23 @@ void UniverseView::toggleTimePaused() {
   timeToggleCooldownSeconds_ = 0.22;
 }
 
+void UniverseView::startTravelToSelectedGalaxy() {
+  if (!activeGalaxyValid_ && !snapshot_.galaxyCatalog.empty()) {
+    resolveActiveGalaxy(selectedGalaxyIndex_ % snapshot_.galaxyCatalog.size());
+  }
+
+  const UniversalPosition galaxy = activeGalaxyPosition();
+  const double offset = activeGalaxyValid_ ? activeGalaxy_.radiusMeters * 2.8 : 180'000.0 * units::lightYear;
+  travelTarget_ = offsetPosition(galaxy, {0.0, offset * 0.22, -offset});
+  travelTargetBand_ = ExplorerScaleBand::Galaxy;
+  traveling_ = true;
+  orientToward(galaxy, 1.0);
+}
+
 void UniverseView::updateScaleBand() {
+  const double galaxyDistance = activeGalaxyValid_
+    ? lengthOrZero(cameraRelativeMeters(activeGalaxyPosition()))
+    : std::numeric_limits<double>::infinity();
   const Vec3d starRelative = cameraRelativeMeters(selectedStarPosition());
   const double starDistance = lengthOrZero(starRelative);
   const PlanetDescription* planet = selectedPlanet();
@@ -468,7 +533,9 @@ void UniverseView::updateScaleBand() {
   const double atmosphereHeight = planet ? selectedPlanetAtmosphereHeightMeters() : 0.0;
   const double altitude = planet ? selectedPlanetAltitudeMeters() : std::numeric_limits<double>::infinity();
 
-  if (planet && altitude <= std::max(250.0, planet->radiusMeters * 0.0015)) {
+  if (galaxyDistance > 900'000.0 * units::lightYear) {
+    scaleBand_ = ExplorerScaleBand::Universe;
+  } else if (planet && altitude <= std::max(250.0, planet->radiusMeters * 0.0015)) {
     scaleBand_ = ExplorerScaleBand::Surface;
   } else if (planet && altitude <= atmosphereHeight) {
     scaleBand_ = ExplorerScaleBand::Atmosphere;
@@ -484,12 +551,17 @@ void UniverseView::updateScaleBand() {
 void UniverseView::startTravelToBand(ExplorerScaleBand requestedBand) {
   travelTargetBand_ = requestedBand;
 
-  if (requestedBand == ExplorerScaleBand::Galaxy) {
+  if (requestedBand == ExplorerScaleBand::Universe) {
     UniversalPosition overview;
-    overview.localMeters = {0.0, 10'000.0 * units::lightYear, -86'000.0 * units::lightYear};
+    overview.localMeters = {0.0, 12'000'000.0 * units::lightYear, -96'000'000.0 * units::lightYear};
     travelTarget_ = coordinates_.normalize(overview);
     traveling_ = true;
-    orientToward(positionFromGalaxyMeters({0.0, 0.0, 0.0}), 1.0);
+    orientToward(activeGalaxyPosition(), 1.0);
+    return;
+  }
+
+  if (requestedBand == ExplorerScaleBand::Galaxy) {
+    startTravelToSelectedGalaxy();
     return;
   }
 
@@ -520,7 +592,9 @@ void UniverseView::startTravelToBand(ExplorerScaleBand requestedBand) {
 }
 
 void UniverseView::startTravelToTarget() {
-  if (scaleBand_ == ExplorerScaleBand::Galaxy) {
+  if (scaleBand_ == ExplorerScaleBand::Universe) {
+    startTravelToBand(ExplorerScaleBand::Galaxy);
+  } else if (scaleBand_ == ExplorerScaleBand::Galaxy) {
     startTravelToBand(ExplorerScaleBand::StarSystem);
   } else if (scaleBand_ == ExplorerScaleBand::StarSystem) {
     startTravelToBand(ExplorerScaleBand::PlanetaryOrbit);
@@ -570,6 +644,44 @@ void UniverseView::resolveActiveSystem(std::size_t starCatalogIndex) {
   }
 }
 
+void UniverseView::resolveActiveGalaxy(std::size_t galaxyCatalogIndex) {
+  if (galaxyCatalogIndex >= snapshot_.galaxyCatalog.size()) {
+    return;
+  }
+
+  selectedGalaxyIndex_ = galaxyCatalogIndex;
+  activeGalaxyCatalogIndex_ = galaxyCatalogIndex;
+  activeGalaxy_ = snapshot_.galaxyCatalog[galaxyCatalogIndex];
+  activeGalaxyValid_ = true;
+
+  GalaxyGenerator galaxy(galaxyParamsFor(activeGalaxy_));
+  const std::size_t starCount = std::max<std::size_t>(1024, snapshot_.starCatalog.size());
+  snapshot_.starCatalog = galaxy.generateCatalogWindow(0, starCount);
+  systemGenerator_ = StarSystemGenerator(activeGalaxy_.seed);
+  selectedSystemIndex_ = 0;
+  selectedPlanetIndex_ = 0;
+  activeSystemValid_ = false;
+
+  if (!snapshot_.starCatalog.empty()) {
+    resolveActiveSystem(0);
+  }
+}
+
+std::size_t UniverseView::nearestGalaxyCatalogIndex(double& outDistanceMeters) const {
+  outDistanceMeters = std::numeric_limits<double>::infinity();
+  std::size_t nearest = std::numeric_limits<std::size_t>::max();
+
+  for (std::size_t i = 0; i < snapshot_.galaxyCatalog.size(); ++i) {
+    const double distance = lengthOrZero(coordinates_.cameraRelativeMeters(galaxyPosition(snapshot_.galaxyCatalog[i]), cameraPosition_));
+    if (distance < outDistanceMeters) {
+      outDistanceMeters = distance;
+      nearest = i;
+    }
+  }
+
+  return nearest;
+}
+
 std::size_t UniverseView::nearestStarCatalogIndex(double& outDistanceMeters) const {
   outDistanceMeters = std::numeric_limits<double>::infinity();
   std::size_t nearest = std::numeric_limits<std::size_t>::max();
@@ -606,9 +718,17 @@ std::size_t UniverseView::nearestPlanetIndex(const StarSystem& system, double& o
 }
 
 UniversalPosition UniverseView::positionFromGalaxyMeters(const Vec3d& galaxyMeters) const {
+  return offsetPosition(activeGalaxyPosition(), galaxyMeters);
+}
+
+UniversalPosition UniverseView::galaxyPosition(const GeneratedGalaxy& galaxy) const {
   UniversalPosition position;
-  position.localMeters = galaxyMeters;
+  position.localMeters = galaxy.positionMeters;
   return coordinates_.normalize(position);
+}
+
+UniversalPosition UniverseView::activeGalaxyPosition() const {
+  return activeGalaxyValid_ ? galaxyPosition(activeGalaxy_) : UniversalPosition::origin();
 }
 
 UniversalPosition UniverseView::offsetPosition(const UniversalPosition& origin, const Vec3d& offsetMeters) const {
@@ -704,6 +824,19 @@ UniverseView::BodyRenderPoint UniverseView::projectBody(const UniversalPosition&
   }
 
   const double radiusPixels = std::clamp(radiusMeters * projected.pixelsPerMeter, minimumPixels, maximumPixels);
+  return {true, projected.x, projected.y, projected.depthMeters, radiusPixels};
+}
+
+UniverseView::BodyRenderPoint UniverseView::projectGalaxyProxy(const GeneratedGalaxy& galaxy) const {
+  const ProjectedPoint3D projected = projectCameraRelative(
+    cameraRelativeMeters(galaxyPosition(galaxy)),
+    makeCameraBasis(yawRadians_, pitchRadians_),
+    projection_);
+  if (!projected.visible) {
+    return {};
+  }
+
+  const double radiusPixels = std::clamp(galaxy.radiusMeters * projected.pixelsPerMeter, 2.0, 18.0);
   return {true, projected.x, projected.y, projected.depthMeters, radiusPixels};
 }
 
@@ -867,6 +1000,62 @@ void UniverseView::drawAtmosphereAndSurfaceView() {
   }
 }
 
+void UniverseView::drawUniverseGrid() {
+  const double radiiLy[] = {10'000'000.0, 30'000'000.0, 60'000'000.0};
+  for (double radiusLy : radiiLy) {
+    bool hasPrevious = false;
+    ProjectedPoint3D previous;
+    for (int i = 0; i <= 192; ++i) {
+      const double t = (static_cast<double>(i) / 192.0) * 2.0 * std::numbers::pi;
+      UniversalPosition position;
+      position.localMeters = {std::cos(t) * radiusLy * units::lightYear, 0.0, std::sin(t) * radiusLy * units::lightYear};
+      position = coordinates_.normalize(position);
+
+      const ProjectedPoint3D projected = projectCameraRelative(
+        cameraRelativeMeters(position),
+        makeCameraBasis(yawRadians_, pitchRadians_),
+        projection_);
+      if (hasPrevious && projected.visible && previous.visible) {
+        drawLine(previous.x, previous.y, projected.x, projected.y, 0x223246u, 68);
+      }
+      previous = projected;
+      hasPrevious = true;
+    }
+  }
+}
+
+void UniverseView::drawUniverseGalaxies() {
+  for (const GeneratedGalaxy& galaxy : snapshot_.galaxyCatalog) {
+    const BodyRenderPoint point = projectGalaxyProxy(galaxy);
+    if (!point.visible) {
+      continue;
+    }
+
+    const double fade = std::clamp(1.0 - point.depthMeters / (180'000'000.0 * units::lightYear), 0.20, 1.0);
+    const int radius = static_cast<int>(std::lround(point.radiusPixels));
+    const u32 color = galaxyColor(galaxy.type);
+    drawFilledCircle(point.x, point.y, std::max(1, radius), color, static_cast<u8>(72.0 + fade * 128.0));
+
+    if (galaxy.type == GalaxyType::Spiral && radius >= 4) {
+      drawLine(point.x - radius, point.y, point.x + radius, point.y, scaleColor(color, 1.15), 90);
+      drawLine(point.x, point.y - radius / 2, point.x, point.y + radius / 2, scaleColor(color, 0.85), 60);
+    } else if (galaxy.type == GalaxyType::Irregular && radius >= 3) {
+      drawFilledCircle(point.x + radius / 2, point.y - radius / 3, std::max(1, radius / 2), 0x7fbfffu, 80);
+    }
+  }
+
+  if (activeGalaxyValid_) {
+    const BodyRenderPoint active = projectGalaxyProxy(activeGalaxy_);
+    if (active.visible) {
+      const int radius = static_cast<int>(std::lround(active.radiusPixels));
+      drawCircleOutline(active.x, active.y, radius + 9, 0xf6fbffu, 220);
+      drawCircleOutline(active.x, active.y, radius + 16, 0x8ed8ffu, 120);
+      drawLine(active.x - radius - 22, active.y, active.x - radius - 9, active.y, 0x8ed8ffu, 170);
+      drawLine(active.x + radius + 9, active.y, active.x + radius + 22, active.y, 0x8ed8ffu, 170);
+    }
+  }
+}
+
 void UniverseView::drawGalaxyPointCloud() {
   for (const GeneratedStar& star : snapshot_.starCatalog) {
     const BodyRenderPoint point = projectGalaxyPoint(star);
@@ -1023,12 +1212,18 @@ void UniverseView::drawHud() {
   addText(34, 30, 0xf3f7ffu, "Observable Cosmos 3D Explorer");
   addText(367, 33, 0xf3f7ffu, timePaused_ ? "Resume Time" : "Pause Time");
   addText(34, 52, 0x9fb6ccu, std::string("Scale band: ") + explorerScaleBandName(scaleBand_) + (traveling_ ? "  traveling" : ""));
-  addText(34, 72, 0x9fb6ccu, "Catalog stars: " + std::to_string(snapshot_.starCatalog.size()) +
-    "  active system generated on demand");
+  addText(34, 72, 0x9fb6ccu, "Galaxies: " + std::to_string(snapshot_.galaxyCatalog.size()) +
+    "  active galaxy stars: " + std::to_string(snapshot_.starCatalog.size()));
   addText(34, 92, 0x9fb6ccu, "Camera speed: " + formatSpeed(movementSpeedMetersPerSecond_) +
     "  time " + (timePaused_ ? std::string("paused") : std::string("running")));
 
-  if (const StarSystem* system = selectedSystem()) {
+  if (activeGalaxyValid_ && scaleBand_ == ExplorerScaleBand::Universe) {
+    const double distanceToGalaxy = lengthOrZero(cameraRelativeMeters(activeGalaxyPosition()));
+    addText(34, 112, 0xbdd4e9u, activeGalaxy_.name + "  " + galaxyTypeName(activeGalaxy_.type) +
+      "  est stars " + formatFixed(static_cast<double>(activeGalaxy_.estimatedStarCount) / 1.0e9, 0) + "B");
+    addText(34, 132, 0xbdd4e9u, "Distance to active galaxy: " + formatDistanceMeters(distanceToGalaxy) +
+      "  nearest galaxy: " + formatDistanceMeters(nearestGalaxyDistanceMeters_));
+  } else if (const StarSystem* system = selectedSystem()) {
     const double distanceToStar = lengthOrZero(cameraRelativeMeters(selectedStarPosition()));
     addText(34, 112, 0xbdd4e9u, system->name + "  class " + starClassName(system->primary.spectralClass) +
       "  planets " + std::to_string(system->planets.size()));
@@ -1044,7 +1239,7 @@ void UniverseView::drawHud() {
   const int controlsY = std::max<int>(192, static_cast<int>(frame_.height) - 96);
   drawRect(18, controlsY, controlsWidth, 74, 0x07111du, 190);
   addText(34, controlsY + 12, 0xb9d0e6u, "W/S move forward  A/D strafe  Space/Ctrl vertical  Right mouse or arrows look");
-  addText(34, controlsY + 34, 0xb9d0e6u, "P/click pauses time  T travel  1 galaxy  2 system  3 orbit  4 atmosphere  5 surface");
+  addText(34, controlsY + 34, 0xb9d0e6u, "T zooms inward  1 universe  2 galaxy  3 system  4 orbit  5 atmosphere  6 surface");
 
   if (const PlanetDescription* planet = selectedPlanet()) {
     const int infoWidth = std::min<int>(430, static_cast<int>(frame_.width) - 36);

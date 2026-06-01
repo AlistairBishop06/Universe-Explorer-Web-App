@@ -13,6 +13,8 @@ namespace oc {
 struct StreamRequest {
   UniversalPosition observer{};
   u64 universeSeed{0xC05A105ull};
+  u64 startGalaxyIndex{};
+  std::size_t galaxyBudget{4096};
   u64 startStarIndex{};
   std::size_t starBudget{1024};
   std::size_t resolvedSystemBudget{8};
@@ -21,6 +23,7 @@ struct StreamRequest {
 
 struct StreamSnapshot {
   u64 universeSeed{0xC05A105ull};
+  std::vector<GeneratedGalaxy> galaxyCatalog;
   std::vector<GeneratedStar> starCatalog;
   std::vector<StarSystem> resolvedSystems;
   std::vector<TerrainQuadKey> terrainKeys;

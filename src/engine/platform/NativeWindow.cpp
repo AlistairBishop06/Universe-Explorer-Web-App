@@ -57,6 +57,8 @@ int virtualKeyFor(Key key) {
     return '4';
   case Key::Digit5:
     return '5';
+  case Key::Digit6:
+    return '6';
   case Key::Up:
     return VK_UP;
   case Key::Down:
