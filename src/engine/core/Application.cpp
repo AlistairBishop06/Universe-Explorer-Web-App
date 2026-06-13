@@ -124,7 +124,11 @@ int Application::runVisual() {
     config_.renderer.backend = RendererBackend::Vulkan;
     vulkanRenderer = std::make_unique<VulkanExplorerRenderer>();
     const WindowSize initialSize = window.clientSize();
-    if (vulkanRenderer->initialize(window.nativeHandle(), initialSize.width, initialSize.height)) {
+    if (vulkanRenderer->initialize(
+          window.nativeHandle(),
+          initialSize.width,
+          initialSize.height,
+          config_.terrainStreaming)) {
       view.setGpuSurfaceEnabled(true);
       logInfo("vulkan planetary renderer active");
     } else {
@@ -151,6 +155,13 @@ int Application::runVisual() {
     view.update(deltaSeconds, collectVisualInput(window));
 
     const WindowSize size = window.clientSize();
+#if OC_ENABLE_VULKAN
+    if (vulkanRenderer) {
+      TerrainStreamingStats diagnostics = vulkanRenderer->terrainStats();
+      diagnostics.frameTimeMilliseconds = deltaSeconds * 1000.0;
+      view.setSurfaceDiagnostics(diagnostics);
+    }
+#endif
     const SoftwareFrame& frame = view.render(size.width, size.height);
     SurfaceExplorerScene surfaceScene{};
     const bool gpuSurfaceFrame = view.usesGpuSurface() && view.buildSurfaceScene(surfaceScene);
@@ -206,7 +217,7 @@ int Application::runHeadless() {
 
   if (!snapshot.terrainKeys.empty() && !snapshot.resolvedSystems.empty() && !snapshot.resolvedSystems.front().planets.empty()) {
     const PlanetDescription& planet = snapshot.resolvedSystems.front().planets.front();
-    PlanetTerrainGenerator terrain({planet.radiusMeters, planet.terrainSeed});
+    PlanetTerrainGenerator terrain(TerrainSettings{planet.radiusMeters, planet.terrainSeed});
     TerrainPatch patch = terrain.generatePatch(snapshot.terrainKeys.front(), 8);
     std::ostringstream stream;
     stream << "generated terrain patch face=" << cubeFaceName(patch.key.face)

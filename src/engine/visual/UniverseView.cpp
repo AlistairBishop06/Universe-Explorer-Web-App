@@ -191,6 +191,18 @@ void UniverseView::update(double deltaSeconds, const VisualInput& input) {
     toggleTimePaused();
   }
 
+  const bool followsSelectedPlanet =
+    selectedPlanet() != nullptr &&
+    ((traveling_ &&
+      (travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ||
+       travelTargetBand_ == ExplorerScaleBand::Atmosphere ||
+       travelTargetBand_ == ExplorerScaleBand::Surface)) ||
+     scaleBand_ == ExplorerScaleBand::PlanetaryOrbit ||
+     scaleBand_ == ExplorerScaleBand::Atmosphere ||
+     scaleBand_ == ExplorerScaleBand::Surface);
+  const UniversalPosition previousPlanetPosition =
+    followsSelectedPlanet ? selectedPlanetPosition() : UniversalPosition{};
+
   if (!timePaused_) {
     const ExplorerScaleBand timeScaleBand = traveling_ ? travelTargetBand_ : scaleBand_;
     const double simulationRate =
@@ -202,6 +214,12 @@ void UniverseView::update(double deltaSeconds, const VisualInput& input) {
         ? 600.0 :
       1.0;
     simulationTimeSeconds_ += deltaSeconds * simulationRate;
+  }
+
+  if (followsSelectedPlanet) {
+    const Vec3d orbitalDisplacement =
+      coordinates_.cameraRelativeMeters(selectedPlanetPosition(), previousPlanetPosition);
+    cameraPosition_ = coordinates_.translated(cameraPosition_, orbitalDisplacement);
   }
 
   updateProximitySelection();
@@ -922,6 +940,7 @@ bool UniverseView::buildSurfaceScene(SurfaceExplorerScene& scene) const {
   scene.projection = projection_;
   scene.atmosphereHeightMeters = selectedPlanetAtmosphereHeightMeters();
   scene.altitudeMeters = std::max(0.0, selectedPlanetAltitudeMeters_);
+  scene.simulationTimeSeconds = simulationTimeSeconds_;
   scene.surfaceBand = scaleBand_ == ExplorerScaleBand::Surface;
   return true;
 }
@@ -1215,6 +1234,19 @@ void UniverseView::drawHud() {
       "%  precipitation " + formatFixed(planet->precipitationMetersPerYear, 2) + " m/y");
     addText(infoX + 16, infoY + 104, 0xb9d0e6u, "Silicate crust " + formatFixed(planet->crustSilicateFraction * 100.0, 0) +
       "%  surface ice " + formatFixed(planet->surfaceIceFraction * 100.0, 0) + "%");
+  }
+
+  if (scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) {
+    const int diagnosticsY = std::max(178, static_cast<int>(frame_.height) - 132);
+    addText(34, diagnosticsY, 0x8ed8ffu,
+      "Terrain patches " + std::to_string(surfaceDiagnostics_.readyPatches) +
+      "/" + std::to_string(surfaceDiagnostics_.selectedPatches) +
+      "  pending " + std::to_string(surfaceDiagnostics_.pendingJobs) +
+      "  cache " + std::to_string(surfaceDiagnostics_.cachedPatches));
+    addText(34, diagnosticsY + 20, 0x8ed8ffu,
+      "Triangles " + std::to_string(surfaceDiagnostics_.visibleTriangles) +
+      "  instances " + std::to_string(surfaceDiagnostics_.generatedInstances) +
+      "  frame " + formatFixed(surfaceDiagnostics_.frameTimeMilliseconds, 1) + " ms");
   }
 }
 

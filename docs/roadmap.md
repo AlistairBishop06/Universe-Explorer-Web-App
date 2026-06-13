@@ -31,6 +31,8 @@
 - Horizon and frustum culling.
 - Procedural terrain materials and normals.
 - Atmosphere and ocean rendering.
+- Asynchronous patch streaming, cache budgets, and GPU staging uploads.
+- Deterministic surface-object instancing and streaming diagnostics.
 - Smooth transition from orbit to surface.
 - Body-local gravity and walking/flying controls.
 
@@ -38,8 +40,8 @@
 
 - Nebula volumes and dust lanes.
 - Gas giant raymarching.
-- Weather fields and cloud simulation.
-- Biome and vegetation placement.
+- Volumetric weather fields and cloud simulation beyond the current cloud shell.
+- Mesh-based biome and vegetation rendering beyond current billboard instances.
 - Asteroid belts, rings, cometary objects.
 - Procedural cities, caves, stations, and megastructure grammars.
 - Scientific information panels backed by generated metadata.

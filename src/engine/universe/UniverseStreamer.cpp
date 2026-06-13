@@ -34,7 +34,7 @@ std::future<StreamSnapshot> UniverseStreamer::requestAround(StreamRequest reques
 
     if (!snapshot.resolvedSystems.empty() && !snapshot.resolvedSystems.front().planets.empty()) {
       const PlanetDescription& planet = snapshot.resolvedSystems.front().planets.front();
-      PlanetTerrainGenerator terrain({planet.radiusMeters});
+      PlanetTerrainGenerator terrain(TerrainSettings{planet.radiusMeters});
       snapshot.terrainKeys = terrain.selectLod(request.terrainObserverAltitudeMeters);
     }
 

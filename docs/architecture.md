@@ -33,7 +33,8 @@ Observable Cosmos is organized as a simulation engine, not a single gameplay sce
 - `math/Coordinate.*`: stable astronomical positions and conversion to camera-relative render coordinates.
 - `universe/GalaxyGenerator.*`: deterministic star distributions without storing full galaxies.
 - `universe/StarSystemGenerator.*`: plausible planets and orbital layouts from a star seed.
-- `terrain/PlanetTerrain.*`: spherical terrain LOD keys and procedural patch data.
+- `terrain/PlanetTerrain.*`: deterministic cube-sphere keys, camera-driven quadtree selection, shared-edge mesh generation, skirts, material inputs, and surface-instance placement.
+- `terrain/PlanetTerrainStreamer.*`: asynchronous patch requests, ancestor fallback, cache ownership, generation budgets, and eviction.
 - `render/RenderDevice.*`: renderer-independent frame submission.
 - `jobs/ThreadPool.*`: background procedural work.
 - `ecs/Registry.*`: simulation entity/component storage.
@@ -44,6 +45,26 @@ Observable Cosmos is organized as a simulation engine, not a single gameplay sce
 - Dense generated data is transient: terrain meshes, volumetric bricks, city blocks, vegetation clusters.
 - GPU resources are renderer-owned and streamable.
 - Simulation state is authoritative in CPU double precision or hierarchical integer coordinates.
+
+## Terrain Streaming Contract
+
+Terrain identity is the tuple of planet seed, cube face, quadtree level, and tile
+coordinates. Generation is deterministic and does not depend on request order.
+Neighboring patches evaluate identical positions and heights on shared edges. Skirts
+cover temporary T-junctions while different LODs coexist.
+
+`PlanetTerrainStreamer` owns CPU mesh futures and cached mesh data. It selects desired
+patches from the camera request, prioritizes coarse ancestors, promotes completed
+worker results, and keeps an ancestor visible until a requested child is ready.
+`VulkanExplorerRenderer` owns the corresponding GPU buffers and evicts them after they
+remain unused.
+
+GPU terrain vertices contain a unit sphere direction plus local height rather than an
+astronomical absolute position. The vertex shader reconstructs a camera-relative
+planet position, preserving precision during ground-level flight.
+
+See [Terrain Streaming](terrain_streaming.md) for the detailed data flow and current
+limitations.
 
 ## Scale Transitions
 
@@ -56,4 +77,3 @@ The engine should not crossfade between disconnected scenes. Instead it changes 
 - Surface/interior: local physics frame, collision, structures, caves, cities.
 
 All levels are generated from the same object identity and seeds so transitions can refine detail without invalidating what the player saw at the previous scale.
-

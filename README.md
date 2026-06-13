@@ -43,7 +43,14 @@ Useful options:
 .\build\default\bin\Debug\observable_explorer.exe --vulkan
 .\build\default\bin\Debug\observable_explorer.exe --software
 .\build\default\bin\Debug\observable_explorer.exe --headless
+.\build\default\bin\Debug\observable_explorer.exe --terrain-quality low
+.\build\default\bin\Debug\observable_explorer.exe --terrain-quality high --terrain-cache 384 --terrain-jobs 8
 ```
+
+Terrain quality presets control patch resolution, maximum quadtree level, visible-patch
+budget, cache size, and screen-space error. `--terrain-cache N` overrides the cached
+patch limit and `--terrain-jobs N` overrides the number of new patch requests admitted
+per update.
 
 Current visual controls:
 
@@ -66,15 +73,22 @@ Scale behavior:
 - Flying near any generated star dot now resolves that star into a deterministic solar system.
 - Inside a resolved system, flying near a planet makes that planet the active planetary target.
 - The transition is representation-based: galaxy proxy to generated galaxy star field to star-system orbits to planet-scale sphere, atmosphere, and ground-level view.
-- Atmosphere and surface bands use a Vulkan swapchain and a camera-relative procedural planet shader rather than the old CPU block renderer.
+- Atmosphere and surface bands use a Vulkan swapchain, depth buffer, and camera-relative streamed cube-sphere terrain rather than the old CPU block renderer.
 - Surface terrain is deterministic per planet and varies with radius/gravity, planet material class, silicate and ice fractions, temperature, hydrosphere, atmosphere, and precipitation.
+- Visible terrain patches are selected by a camera-driven quadtree, generated on worker threads, cached, and uploaded to device-local Vulkan buffers through batched staging submissions.
+- Patch skirts and shared deterministic edge samples hide LOD cracks while coarse ancestors remain visible until finer children are ready.
+- Terrain materials, liquid oceans, moving cloud coverage and shadows, and instanced vegetation/rocks/ice formations derive from the same planet metadata and seed.
+- The surface HUD reports selected/ready patches, pending generation, cache use, triangles, instances, and frame time.
 - Planetary travel keeps the selected galaxy/system/planet locked and follows its live orbit during descent.
 
 Current limitations:
 
 - Galaxy and star-system views still use the Win32 software presenter; Vulkan currently owns atmosphere and surface rendering.
-- Surface terrain is a GPU-evaluated implicit heightfield. Crack-free cube-sphere mesh streaming, virtual textures, vegetation, structures, and wheel/foot collision are future milestones.
-- Atmospheres include density-based scattering and aerial fog, but clouds, weather simulation, ocean waves, and physically calibrated multi-scattering are not implemented.
+- Material detail is deterministic world-space procedural sampling, not a disk-backed sparse virtual-texture system.
+- Clouds use a low-cost deterministic shell and terrain shadows, not volumetric weather simulation with temporal reprojection.
+- Oceans provide a spherical liquid surface, Fresnel/specular response, waves, and atmosphere fog; shoreline blending, bathymetric water depth, and underwater rendering remain future work.
+- Vegetation, rocks, and ice formations use deterministic instanced billboards. Mesh assets, collision, wind animation, and dense GPU-driven indirect draws remain future work.
+- Quadtree cracks are covered by skirts. Restricted neighbor LOD balancing and stitched index variants are not implemented yet.
 - Surface exploration is a free-flight camera with terrain clearance, not a character walking or vehicle simulation.
 
 ## Folder Structure
@@ -116,7 +130,8 @@ Implemented starter systems:
 - Star-system generation with habitable-zone-aware planet placement.
 - Keplerian orbit approximation.
 - Planetary cube-sphere quadtree LOD selection and procedural height samples.
-- Win32 Vulkan swapchain renderer for procedural atmosphere and surface exploration.
+- Asynchronous terrain patch generation, ancestor fallback, cache limits, and eviction.
+- Win32 Vulkan swapchain renderer with depth-backed streamed terrain and instanced surface objects.
 - Deterministic climate/material-driven terrain shared by camera collision and GPU rendering.
 
 The hard parts are deliberately represented as expandable interfaces rather than toy tricks: windowing, swapchain management, GPU-driven draw submission, atmospheric scattering, volumetrics, black-hole lensing, city/interior generation, and multiplayer are planned in the roadmap.
@@ -126,5 +141,6 @@ The hard parts are deliberately represented as expandable interfaces rather than
 - [Architecture](docs/architecture.md)
 - [Coordinate Precision Strategy](docs/precision_strategy.md)
 - [Rendering Pipeline](docs/rendering_pipeline.md)
+- [Terrain Streaming](docs/terrain_streaming.md)
 - [Development Roadmap](docs/roadmap.md)
 - [Asset Pipeline](docs/asset_pipeline.md)

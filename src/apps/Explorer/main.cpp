@@ -37,6 +37,19 @@ int main(int argc, char** argv) {
       config.windowWidth = static_cast<oc::u32>(std::stoul(argv[++i]));
     } else if (argEquals(argv[i], "--height") && i + 1 < argc) {
       config.windowHeight = static_cast<oc::u32>(std::stoul(argv[++i]));
+    } else if (argEquals(argv[i], "--terrain-quality") && i + 1 < argc) {
+      const std::string quality = argv[++i];
+      if (quality == "low") {
+        config.terrainStreaming = {13, 128, 4, 13, 96, 5.0};
+      } else if (quality == "high") {
+        config.terrainStreaming = {25, 384, 8, 18, 256, 1.75};
+      } else {
+        config.terrainStreaming = {17, 256, 6, 16, 192, 3.0};
+      }
+    } else if (argEquals(argv[i], "--terrain-cache") && i + 1 < argc) {
+      config.terrainStreaming.cachePatchLimit = static_cast<std::size_t>(std::stoull(argv[++i]));
+    } else if (argEquals(argv[i], "--terrain-jobs") && i + 1 < argc) {
+      config.terrainStreaming.generationBudgetPerUpdate = static_cast<std::size_t>(std::stoull(argv[++i]));
     }
   }
 

@@ -32,6 +32,10 @@ if (OC_ENABLE_VULKAN AND TARGET oc_shaders)
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:observable_explorer>/shaders"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_PLANET_SURFACE_VERT_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/planet_surface.vert.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_PLANET_SURFACE_FRAG_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/planet_surface.frag.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_TERRAIN_MESH_VERT_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/terrain_mesh.vert.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_TERRAIN_MESH_FRAG_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/terrain_mesh.frag.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_SURFACE_INSTANCES_VERT_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/surface_instances.vert.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_SURFACE_INSTANCES_FRAG_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/surface_instances.frag.spv"
   )
 endif()
 
@@ -43,4 +47,3 @@ if (OC_BUILD_TESTS)
   target_link_libraries(observable_core_tests PRIVATE observable_engine)
   add_test(NAME observable_core_tests COMMAND observable_core_tests)
 endif()
-

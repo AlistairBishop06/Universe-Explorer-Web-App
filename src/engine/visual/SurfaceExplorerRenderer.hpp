@@ -16,6 +16,7 @@ struct SurfaceExplorerScene {
   PerspectiveProjection projection{};
   double atmosphereHeightMeters{};
   double altitudeMeters{};
+  double simulationTimeSeconds{};
   bool surfaceBand{};
 };
 

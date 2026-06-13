@@ -7,6 +7,7 @@
 #include "engine/universe/StarSystemGenerator.hpp"
 #include "engine/universe/UniverseGenerator.hpp"
 #include "engine/universe/UniverseStreamer.hpp"
+#include "engine/terrain/PlanetTerrainStreamer.hpp"
 #include "engine/visual/CameraMath.hpp"
 #include "engine/visual/SoftwareFrame.hpp"
 #include "engine/visual/SurfaceExplorerRenderer.hpp"
@@ -63,6 +64,9 @@ public:
     return gpuSurfaceEnabled_;
   }
   bool buildSurfaceScene(SurfaceExplorerScene& scene) const;
+  void setSurfaceDiagnostics(TerrainStreamingStats stats) {
+    surfaceDiagnostics_ = stats;
+  }
   const SoftwareFrame& render(u32 width, u32 height);
 
   ExplorerScaleBand scaleBand() const {
@@ -178,6 +182,7 @@ private:
   std::size_t selectedSystemIndex_{0};
   std::size_t selectedPlanetIndex_{0};
   bool gpuSurfaceEnabled_{false};
+  TerrainStreamingStats surfaceDiagnostics_{};
 };
 
 const char* explorerScaleBandName(ExplorerScaleBand band);

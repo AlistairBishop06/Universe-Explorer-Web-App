@@ -2,6 +2,7 @@
 
 #include "engine/core/Types.hpp"
 #include "engine/render/RenderDevice.hpp"
+#include "engine/terrain/PlanetTerrainStreamer.hpp"
 
 #include <memory>
 
@@ -19,6 +20,7 @@ struct ApplicationConfig {
   bool visual{true};
   u32 windowWidth{1280};
   u32 windowHeight{720};
+  TerrainStreamingConfig terrainStreaming{};
 };
 
 class Application {

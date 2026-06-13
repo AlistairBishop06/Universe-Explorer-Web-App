@@ -1,55 +1,69 @@
 # Rendering Pipeline
 
-The renderer is designed around Vulkan-style explicit resource ownership, even when the null backend is active.
+The renderer uses Vulkan-style explicit resource ownership while preserving the null
+and Win32 software paths for headless operation and fallback rendering.
 
-## Planned Frame Order
+## Frame Order
 
 1. Visibility and scale classification
 
-   Classify objects as galaxy-scale, stellar, planetary, atmosphere, terrain, surface object, or UI. This decides which renderer path owns the representation.
+   Classify objects as galaxy-scale, stellar, planetary, atmosphere, terrain, surface
+   object, or UI. This decides which renderer path owns the representation.
 
-2. GPU-driven culling
+2. Terrain visibility and streaming
 
-   Frustum, horizon, occlusion, and distance culling should produce compact draw lists. Terrain and instance draws should be indirect where practical.
+   CPU quadtree selection applies horizon/frustum tests and screen-space error.
+   Missing patches are generated asynchronously, with ready ancestors used until their
+   descendants arrive.
 
-3. Depth prepass and terrain base
+3. Background planet pass
 
-   Render local terrain, stations, structures, and large opaque bodies using camera-relative coordinates.
+   Render atmosphere, liquid ocean, cloud shell, and gas-giant backgrounds. The pass
+   writes analytic depth for spherical surfaces so terrain can correctly replace the
+   sea-level sphere where land rises above it.
 
-4. Planet atmosphere and oceans
+4. Terrain and surface objects
 
-   Atmospheric scattering, cloud layers, ocean BRDF, aerial perspective, and weather volumes are evaluated in planet-local frames.
+   Draw indexed camera-relative cube-sphere patches with depth testing, followed by
+   deterministic instanced vegetation, rocks, and ice formations.
 
-5. Stellar and galaxy rendering
+5. Software HUD composition
 
-   Draw stars, coronas, accretion disks, nebulae, dust, and distant galaxies using analytic impostors or raymarching.
+   The native overlay displays navigation data and terrain streaming diagnostics.
 
-6. Volumetrics
+## Current Vulkan Backend
 
-   Nebulae, gas giants, clouds, and atmospheric fog use resolution-adaptive raymarching with temporal reprojection.
+`RenderDevice` remains the stable headless API. The explorer has a Win32 Vulkan
+presentation path for atmosphere and surface bands with:
 
-7. HDR resolve and temporal upscaling
+- physical/logical device and queue selection;
+- Win32 surface and swapchain presentation;
+- persistent per-frame uniform buffers and synchronization;
+- per-swapchain depth images and depth-tested terrain/object pipelines;
+- camera-relative indexed cube-sphere terrain rendering;
+- batched staging uploads into device-local vertex/index/instance buffers;
+- procedural terrain materials and generated normals;
+- spherical oceans with Fresnel/specular response and animated waves;
+- deterministic moving cloud coverage and terrain cloud shadows;
+- instanced surface objects with projected-size culling;
+- patch, cache, job, triangle, instance, and frame-time diagnostics;
+- software presentation fallback for non-planetary scale bands.
 
-   Tone mapping, bloom, exposure, TAA/TAAU/FSR-style upscaling hooks, and UI composition.
-
-## Current Backend
-
-`RenderDevice` remains the stable headless API. The explorer also has a Win32 Vulkan presentation path used for atmosphere and surface bands. It currently provides:
-
-- Physical/logical device and queue selection
-- Win32 surface and swapchain presentation
-- Persistent per-frame uniform buffers and synchronization
-- Camera-relative procedural planet intersection on the GPU
-- Planet-specific terrain, material, atmosphere, lighting, fog, and tone mapping
-- Software presentation fallback for non-planetary scale bands
-
-The next renderer work is to move the same terrain profile into streamed cube-sphere meshes, add depth-backed surface objects, and integrate all scale bands into one Vulkan render graph.
+Terrain is generated off the render thread. The render thread promotes completed
+meshes, builds one staging batch for newly visible patches, and submits one transfer
+command buffer before the frame draw on the same graphics queue. Transfer fences are
+polled on later frames; the CPU does not wait for each upload. `vkDeviceWaitIdle` is
+limited to resize and shutdown.
 
 ## Shaders
 
-The shader files in `assets/shaders` define the current and planned pipeline categories:
+The current shader groups in `assets/shaders` are:
 
-- procedural planetary surface and atmosphere rendering
-- star field compute expansion
-- terrain material evaluation
-- volumetric density sampling
+- `planet_surface.*`: atmosphere, ocean, cloud-shell, and gas-giant background;
+- `terrain_mesh.*`: streamed terrain projection and world-space material evaluation;
+- `surface_instances.*`: deterministic billboard surface objects.
+
+The next renderer work is neighbor-balanced LOD/stitch variants, a persistent upload
+ring, GPU indirect patch/instance culling, sparse virtual textures, volumetric clouds,
+shoreline/underwater rendering, and integration of every scale band into one Vulkan
+render graph.
