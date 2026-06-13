@@ -1,24 +1,11 @@
 #include "engine/terrain/PlanetTerrain.hpp"
 
-#include "engine/math/Hash.hpp"
-#include "engine/math/Noise.hpp"
+#include "engine/terrain/PlanetHeightfield.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace oc {
-namespace {
-
-double clamp01(double value) {
-  return std::clamp(value, 0.0, 1.0);
-}
-
-double smoothstep(double edge0, double edge1, double value) {
-  const double t = clamp01((value - edge0) / (edge1 - edge0));
-  return t * t * (3.0 - 2.0 * t);
-}
-
-} // namespace
 
 const char* cubeFaceName(CubeFace face) {
   switch (face) {
@@ -121,24 +108,8 @@ TerrainVertexSample PlanetTerrainGenerator::sampleAt(const TerrainQuadKey& key, 
   const double globalV = (static_cast<double>(key.y) + v) * tileScale;
   const Vec3d unit = cubeToSphere(key.face, globalU, globalV);
 
-  const u64 seed = hashCombine(settings_.seed, static_cast<u64>(key.face));
-  const double continents = fbmNoise3D(unit * 1.8, seed, 5, 2.03, 0.52);
-  const double ridges = fbmNoise3D(unit * 12.0, hashCombine(seed, 1), 6, 2.1, 0.48);
-  const double detail = fbmNoise3D(unit * 90.0, hashCombine(seed, 2), 4, 2.0, 0.45);
-
-  const double landMask = smoothstep(-0.18, 0.22, continents);
-  const double mountainMask = smoothstep(0.36, 0.72, ridges);
-  const double oceanFloor = -4200.0 * (1.0 - landMask);
-  const double plains = landMask * continents * 2800.0;
-  const double mountains = mountainMask * 8800.0;
-  const double height = oceanFloor + plains + mountains + detail * 120.0;
-
-  const double latitude = std::asin(std::clamp(unit.y, -1.0, 1.0));
-  const double latitudeFactor = 1.0 - std::abs(latitude) / 1.5707963267948966;
-  const double temperature = 185.0 + 115.0 * latitudeFactor - std::max(0.0, height) * 0.0065;
-  const double moisture = clamp01((fbmNoise3D(unit * 4.0, hashCombine(seed, 3), 4, 2.0, 0.5) + 1.0) * 0.5 * landMask);
-
-  return {unit, height, temperature, moisture};
+  const PlanetHeightSample heightSample = samplePlanetHeightfield(unit, settings_.seed, PlanetType::Terrestrial);
+  return {unit, heightSample.heightMeters, heightSample.temperatureKelvin, heightSample.moisture};
 }
 
 } // namespace oc

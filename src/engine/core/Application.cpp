@@ -10,6 +10,10 @@
 #include "engine/universe/UniverseStreamer.hpp"
 #include "engine/visual/UniverseView.hpp"
 
+#if OC_ENABLE_VULKAN
+#include "engine/render/VulkanExplorerRenderer.hpp"
+#endif
+
 #include <chrono>
 #include <sstream>
 #include <thread>
@@ -113,6 +117,25 @@ int Application::runVisual() {
   }
 
   UniverseView view(std::move(snapshot));
+
+#if OC_ENABLE_VULKAN
+  std::unique_ptr<VulkanExplorerRenderer> vulkanRenderer;
+  if (config_.preferVulkanVisual) {
+    config_.renderer.backend = RendererBackend::Vulkan;
+    vulkanRenderer = std::make_unique<VulkanExplorerRenderer>();
+    const WindowSize initialSize = window.clientSize();
+    if (vulkanRenderer->initialize(window.nativeHandle(), initialSize.width, initialSize.height)) {
+      view.setGpuSurfaceEnabled(true);
+      logInfo("vulkan planetary renderer active");
+    } else {
+      vulkanRenderer.reset();
+      logWarning("vulkan planetary renderer unavailable; software fallback enabled");
+    }
+  }
+#else
+  (void)config_.renderer;
+#endif
+
   auto previous = std::chrono::steady_clock::now();
   u64 frameIndex = 0;
 
@@ -129,10 +152,31 @@ int Application::runVisual() {
 
     const WindowSize size = window.clientSize();
     const SoftwareFrame& frame = view.render(size.width, size.height);
-    window.present(frame);
+    SurfaceExplorerScene surfaceScene{};
+    const bool gpuSurfaceFrame = view.usesGpuSurface() && view.buildSurfaceScene(surfaceScene);
+    bool gpuSurfacePresented = false;
+
+#if OC_ENABLE_VULKAN
+    if (vulkanRenderer) {
+      vulkanRenderer->resize(size.width, size.height);
+    }
+    if (gpuSurfaceFrame && vulkanRenderer) {
+      if (vulkanRenderer->render(surfaceScene)) {
+        vulkanRenderer->present();
+        gpuSurfacePresented = true;
+      }
+    }
+#else
+    (void)gpuSurfaceFrame;
+#endif
+
+    if (gpuSurfacePresented) {
+      window.presentOverlay(frame);
+    } else {
+      window.present(frame);
+    }
 
     ++frameIndex;
-    std::this_thread::sleep_for(std::chrono::milliseconds(8));
   }
 
   {

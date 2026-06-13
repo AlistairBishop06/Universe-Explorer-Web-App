@@ -10,7 +10,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "OC_BUILD_TESTS": "ON",
-        "OC_ENABLE_VULKAN": "OFF"
+        "OC_ENABLE_VULKAN": "ON"
       }
     },
     {

@@ -9,6 +9,11 @@ namespace oc {
 
 struct ApplicationConfig {
   RendererConfig renderer{};
+#if OC_ENABLE_VULKAN
+  bool preferVulkanVisual{true};
+#else
+  bool preferVulkanVisual{false};
+#endif
   u64 universeSeed{0xC05A105ull};
   std::size_t starSampleBudget{4096};
   bool visual{true};

@@ -22,6 +22,10 @@
 
 ## Milestone 2: Planetary Landing
 
+- GPU procedural planetary surface and atmosphere pass.
+- Planet-local free-flight camera and terrain clearance.
+- Climate/material-driven deterministic terrain profiles.
+- Stable target tracking through orbit-to-surface travel.
 - Cube-sphere terrain mesh generation.
 - Crack-free quadtree LOD.
 - Horizon and frustum culling.
@@ -75,4 +79,3 @@
 - GPU memory pressure from terrain, atmospheres, and volumetrics.
 - Scientific plausibility drifting into arbitrary content without validation.
 - UI complexity around searching and navigating astronomical hierarchies.
-

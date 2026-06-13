@@ -32,25 +32,24 @@ The renderer is designed around Vulkan-style explicit resource ownership, even w
 
    Tone mapping, bloom, exposure, TAA/TAAU/FSR-style upscaling hooks, and UI composition.
 
-## Starter Backend
+## Current Backend
 
-`RenderDevice` is the stable API. The null backend records passes and logs frame boundaries. The optional Vulkan backend creates a Vulkan instance and is the place to grow:
+`RenderDevice` remains the stable headless API. The explorer also has a Win32 Vulkan presentation path used for atmosphere and surface bands. It currently provides:
 
-- Physical/logical device selection
-- Swapchain
-- Descriptor allocators
-- Render graph resource lifetime
-- Shader reflection
-- Pipeline cache
-- Async compute queues
-- Sparse texture and buffer streaming
+- Physical/logical device and queue selection
+- Win32 surface and swapchain presentation
+- Persistent per-frame uniform buffers and synchronization
+- Camera-relative procedural planet intersection on the GPU
+- Planet-specific terrain, material, atmosphere, lighting, fog, and tone mapping
+- Software presentation fallback for non-planetary scale bands
 
-## Shader Prototypes
+The next renderer work is to move the same terrain profile into streamed cube-sphere meshes, add depth-backed surface objects, and integrate all scale bands into one Vulkan render graph.
 
-The shader files in `assets/shaders` are intentionally simple placeholders. They define the pipeline categories that should become real render features:
+## Shaders
 
-- atmosphere scattering
+The shader files in `assets/shaders` define the current and planned pipeline categories:
+
+- procedural planetary surface and atmosphere rendering
 - star field compute expansion
 - terrain material evaluation
 - volumetric density sampling
-

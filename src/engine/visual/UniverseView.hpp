@@ -9,6 +9,7 @@
 #include "engine/universe/UniverseStreamer.hpp"
 #include "engine/visual/CameraMath.hpp"
 #include "engine/visual/SoftwareFrame.hpp"
+#include "engine/visual/SurfaceExplorerRenderer.hpp"
 
 #include <limits>
 #include <string>
@@ -55,6 +56,13 @@ public:
   explicit UniverseView(StreamSnapshot snapshot);
 
   void update(double deltaSeconds, const VisualInput& input);
+  void setGpuSurfaceEnabled(bool enabled) {
+    gpuSurfaceEnabled_ = enabled;
+  }
+  bool usesGpuSurface() const {
+    return gpuSurfaceEnabled_;
+  }
+  bool buildSurfaceScene(SurfaceExplorerScene& scene) const;
   const SoftwareFrame& render(u32 width, u32 height);
 
   ExplorerScaleBand scaleBand() const {
@@ -104,12 +112,15 @@ private:
   double selectedPlanetAtmosphereHeightMeters() const;
   double selectedPlanetTerrainHeightMeters(const Vec3d& unitPosition) const;
   Vec3d cameraRelativeMeters(const UniversalPosition& position) const;
+  CameraBasis currentCameraBasis() const;
+  CameraBasis planetLocalCameraBasis(const Vec3d& up) const;
 
   BodyRenderPoint projectBody(const UniversalPosition& position, double radiusMeters, double minimumPixels, double maximumPixels) const;
   BodyRenderPoint projectGalaxyProxy(const GeneratedGalaxy& galaxy) const;
   BodyRenderPoint projectGalaxyPoint(const GeneratedStar& star) const;
 
   void clearBackground();
+  void drawAtmosphereSurfaceFallback();
   void drawAtmosphereAndSurfaceView();
   void drawUniverseGalaxies();
   void drawUniverseGrid();
@@ -154,6 +165,7 @@ private:
   bool timePaused_{false};
   bool traveling_{false};
   UniversalPosition travelTarget_{};
+  Vec3d planetTravelDirection_{1.0, 0.0, 0.0};
   ExplorerScaleBand travelTargetBand_{ExplorerScaleBand::Universe};
   ExplorerScaleBand scaleBand_{ExplorerScaleBand::Universe};
   GeneratedGalaxy activeGalaxy_{};
@@ -165,6 +177,7 @@ private:
   std::size_t activeStarCatalogIndex_{0};
   std::size_t selectedSystemIndex_{0};
   std::size_t selectedPlanetIndex_{0};
+  bool gpuSurfaceEnabled_{false};
 };
 
 const char* explorerScaleBandName(ExplorerScaleBand band);

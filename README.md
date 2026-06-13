@@ -16,16 +16,16 @@ Observable Cosmos is a C++ engine foundation for a desktop universe simulator in
 ## Build
 
 ```powershell
-cmake -S . -B build/default -DOC_ENABLE_VULKAN=OFF -DOC_BUILD_TESTS=ON
+cmake -S . -B build/default -DOC_ENABLE_VULKAN=ON -DOC_BUILD_TESTS=ON
 cmake --build build/default --config Debug
 ctest --test-dir build/default -C Debug --output-on-failure
 ```
 
-With Vulkan SDK installed:
+This requires the Vulkan SDK, including `glslc`, for the GPU planetary renderer. A software-only build remains available:
 
 ```powershell
-cmake -S . -B build/vulkan -DOC_ENABLE_VULKAN=ON
-cmake --build build/vulkan --config Debug
+cmake -S . -B build/software -DOC_ENABLE_VULKAN=OFF -DOC_BUILD_TESTS=ON
+cmake --build build/software --config Debug
 ```
 
 The starter executable is `observable_explorer`. By default it opens a native Windows visual explorer window backed by the deterministic universe generator. Use `--headless` to run the original bootstrap pass that initializes the engine, generates a deterministic galaxy sample, creates a star system, evaluates terrain LOD, and records renderer frame passes.
@@ -40,14 +40,16 @@ Useful options:
 
 ```powershell
 .\build\default\bin\Debug\observable_explorer.exe --stars 8192 --seed 42 --width 1600 --height 900
+.\build\default\bin\Debug\observable_explorer.exe --vulkan
+.\build\default\bin\Debug\observable_explorer.exe --software
 .\build\default\bin\Debug\observable_explorer.exe --headless
 ```
 
 Current visual controls:
 
-- `W` / `S`: move forward/back through the current scale band
-- `A` / `D`: strafe
-- `Space` / `Ctrl`: move vertically
+- `W` / `S`: fly forward/back through the current scale band
+- `A` / `D`: strafe relative to the camera
+- `Space` / `Ctrl`: move along local planetary up/down near a surface
 - hold right mouse and drag, or use arrow keys: look around
 - `Q` / `E`: cycle galaxies in universe view, systems in galaxy view, or planets in system/orbit view
 - `T`: smooth travel toward the selected target
@@ -64,12 +66,16 @@ Scale behavior:
 - Flying near any generated star dot now resolves that star into a deterministic solar system.
 - Inside a resolved system, flying near a planet makes that planet the active planetary target.
 - The transition is representation-based: galaxy proxy to generated galaxy star field to star-system orbits to planet-scale sphere, atmosphere, and ground-level view.
+- Atmosphere and surface bands use a Vulkan swapchain and a camera-relative procedural planet shader rather than the old CPU block renderer.
+- Surface terrain is deterministic per planet and varies with radius/gravity, planet material class, silicate and ice fractions, temperature, hydrosphere, atmosphere, and precipitation.
+- Planetary travel keeps the selected galaxy/system/planet locked and follows its live orbit during descent.
 
 Current limitations:
 
-- The visual app is still a CPU software renderer. It now uses perspective 3D and camera-relative positions, but Vulkan/DX12 swapchain rendering is still future work.
-- Planetary orbit, atmosphere, and surface views render shaded spheres, sky/atmosphere, and procedural ground approximations; streamed terrain meshes are still future work.
-- Scale transitions refine the representation around the same deterministic selected system, but full seamless atmospheric entry and walking are not implemented yet.
+- Galaxy and star-system views still use the Win32 software presenter; Vulkan currently owns atmosphere and surface rendering.
+- Surface terrain is a GPU-evaluated implicit heightfield. Crack-free cube-sphere mesh streaming, virtual textures, vegetation, structures, and wheel/foot collision are future milestones.
+- Atmospheres include density-based scattering and aerial fog, but clouds, weather simulation, ocean waves, and physically calibrated multi-scattering are not implemented.
+- Surface exploration is a free-flight camera with terrain clearance, not a character walking or vehicle simulation.
 
 ## Folder Structure
 
@@ -110,7 +116,8 @@ Implemented starter systems:
 - Star-system generation with habitable-zone-aware planet placement.
 - Keplerian orbit approximation.
 - Planetary cube-sphere quadtree LOD selection and procedural height samples.
-- Renderer bootstrap with frame graph and optional Vulkan instance creation.
+- Win32 Vulkan swapchain renderer for procedural atmosphere and surface exploration.
+- Deterministic climate/material-driven terrain shared by camera collision and GPU rendering.
 
 The hard parts are deliberately represented as expandable interfaces rather than toy tricks: windowing, swapchain management, GPU-driven draw submission, atmospheric scattering, volumetrics, black-hole lensing, city/interior generation, and multiplayer are planned in the roadmap.
 

@@ -14,12 +14,21 @@ struct SoftwareText {
   std::string text;
 };
 
+struct SoftwareRect {
+  int x{};
+  int y{};
+  int width{};
+  int height{};
+  u32 colorRgb{};
+  u8 alpha{255};
+};
+
 struct SoftwareFrame {
   u32 width{};
   u32 height{};
   std::vector<u32> pixelsRgb;
+  std::vector<SoftwareRect> overlayRects;
   std::vector<SoftwareText> text;
 };
 
 } // namespace oc
-

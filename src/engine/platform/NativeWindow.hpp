@@ -75,6 +75,8 @@ public:
   MousePosition mousePosition() const;
   int consumeMouseWheelDelta();
   WindowSize clientSize() const;
+  void* nativeHandle() const;
+  void presentOverlay(const SoftwareFrame& frame);
 
 private:
   struct Impl;

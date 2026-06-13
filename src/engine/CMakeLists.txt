@@ -9,12 +9,14 @@ add_library(observable_engine STATIC
   render/FrameGraph.cpp
   render/NullRenderDevice.cpp
   render/RenderDevice.cpp
+  terrain/PlanetHeightfield.cpp
   terrain/PlanetTerrain.cpp
   universe/GalaxyGenerator.cpp
   universe/StarSystemGenerator.cpp
   universe/UniverseGenerator.cpp
   universe/UniverseStreamer.cpp
   visual/CameraMath.cpp
+  visual/SurfaceExplorerRenderer.cpp
   visual/UniverseView.cpp
 )
 
@@ -35,10 +37,56 @@ if (WIN32)
 endif()
 
 if (OC_ENABLE_VULKAN)
-  find_package(Vulkan REQUIRED)
-  target_sources(observable_engine PRIVATE render/VulkanRenderDevice.cpp)
+  if (DEFINED ENV{VULKAN_SDK})
+    list(APPEND CMAKE_PREFIX_PATH "$ENV{VULKAN_SDK}")
+  endif()
+  find_package(Vulkan QUIET)
+  if (NOT Vulkan_FOUND)
+    message(WARNING "Vulkan SDK not found. Disabling OC_ENABLE_VULKAN. Install the LunarG Vulkan SDK and reconfigure.")
+    set(OC_ENABLE_VULKAN OFF CACHE BOOL "Build the Vulkan renderer backend. Requires Vulkan SDK." FORCE)
+  endif()
+endif()
+
+if (OC_ENABLE_VULKAN)
+  target_sources(observable_engine PRIVATE
+    render/VulkanExplorerRenderer.cpp
+    render/VulkanRenderDevice.cpp
+  )
   target_link_libraries(observable_engine PUBLIC Vulkan::Vulkan)
   target_compile_definitions(observable_engine PUBLIC OC_ENABLE_VULKAN=1)
+
+  set(OC_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
+  file(MAKE_DIRECTORY "${OC_SHADER_OUTPUT_DIR}")
+  target_compile_definitions(observable_engine PRIVATE OC_SHADER_OUTPUT_DIR="${OC_SHADER_OUTPUT_DIR}")
+
+  find_program(GLSLC glslc HINTS "$ENV{VULKAN_SDK}/Bin" "$ENV{VULKAN_SDK}/bin")
+  set(PLANET_SURFACE_VERT_GLSL "${CMAKE_SOURCE_DIR}/assets/shaders/planet_surface.vert.glsl")
+  set(PLANET_SURFACE_FRAG_GLSL "${CMAKE_SOURCE_DIR}/assets/shaders/planet_surface.frag.glsl")
+  set(PLANET_SURFACE_VERT_SPV "${OC_SHADER_OUTPUT_DIR}/planet_surface.vert.spv")
+  set(PLANET_SURFACE_FRAG_SPV "${OC_SHADER_OUTPUT_DIR}/planet_surface.frag.spv")
+
+  if (GLSLC)
+    add_custom_command(
+      OUTPUT "${PLANET_SURFACE_VERT_SPV}"
+      COMMAND "${GLSLC}" -fshader-stage=vert "${PLANET_SURFACE_VERT_GLSL}" -o "${PLANET_SURFACE_VERT_SPV}"
+      DEPENDS "${PLANET_SURFACE_VERT_GLSL}"
+      COMMENT "Compiling planet_surface.vert.glsl"
+    )
+    add_custom_command(
+      OUTPUT "${PLANET_SURFACE_FRAG_SPV}"
+      COMMAND "${GLSLC}" -fshader-stage=frag "${PLANET_SURFACE_FRAG_GLSL}" -o "${PLANET_SURFACE_FRAG_SPV}"
+      DEPENDS "${PLANET_SURFACE_FRAG_GLSL}"
+      COMMENT "Compiling planet_surface.frag.glsl"
+    )
+    add_custom_target(oc_shaders DEPENDS "${PLANET_SURFACE_VERT_SPV}" "${PLANET_SURFACE_FRAG_SPV}")
+    add_dependencies(observable_engine oc_shaders)
+  else()
+    message(WARNING "glslc not found; planetary Vulkan shaders must be compiled manually into ${OC_SHADER_OUTPUT_DIR}")
+  endif()
+
+  set(OC_PLANET_SURFACE_VERT_SPV "${PLANET_SURFACE_VERT_SPV}" PARENT_SCOPE)
+  set(OC_PLANET_SURFACE_FRAG_SPV "${PLANET_SURFACE_FRAG_SPV}" PARENT_SCOPE)
+  set(OC_SHADER_RUNTIME_DIR "${OC_SHADER_OUTPUT_DIR}" PARENT_SCOPE)
 else()
   target_compile_definitions(observable_engine PUBLIC OC_ENABLE_VULKAN=0)
 endif()

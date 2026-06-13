@@ -66,6 +66,54 @@ double atmosphereDensityFor(PlanetType type, double massEarth, SeededRng& rng) {
   }
 }
 
+double silicateFractionFor(PlanetType type, SeededRng& rng) {
+  switch (type) {
+  case PlanetType::Terrestrial:
+  case PlanetType::Desert:
+  case PlanetType::BarrenRock:
+  case PlanetType::Lava:
+    return rng.uniform(0.58, 0.92);
+  case PlanetType::Ocean:
+    return rng.uniform(0.48, 0.82);
+  case PlanetType::Ice:
+  case PlanetType::Dwarf:
+    return rng.uniform(0.18, 0.62);
+  case PlanetType::Artificial:
+    return rng.uniform(0.35, 0.75);
+  case PlanetType::GasGiant:
+  case PlanetType::IceGiant:
+    return 0.0;
+  }
+  return 0.5;
+}
+
+double iceFractionFor(PlanetType type, double temperatureKelvin, double hydrosphere, SeededRng& rng) {
+  if (type == PlanetType::Ice) {
+    return rng.uniform(0.55, 0.95);
+  }
+  if (type == PlanetType::IceGiant) {
+    return rng.uniform(0.35, 0.75);
+  }
+  const double freezeFactor = std::clamp((273.0 - temperatureKelvin) / 100.0, 0.0, 1.0);
+  return std::clamp(hydrosphere * freezeFactor * rng.uniform(0.7, 1.15), 0.0, 0.9);
+}
+
+double precipitationFor(
+  PlanetType type,
+  double temperatureKelvin,
+  double hydrosphere,
+  double atmosphereDensity,
+  SeededRng& rng) {
+  if (type == PlanetType::GasGiant || type == PlanetType::IceGiant || hydrosphere <= 0.0) {
+    return 0.0;
+  }
+
+  const double liquidWaterFactor = std::exp(-std::pow((temperatureKelvin - 286.0) / 68.0, 2.0));
+  const double atmosphereFactor = std::clamp(atmosphereDensity / 1.2, 0.0, 2.5);
+  const double climateVariation = rng.uniform(0.45, 1.65);
+  return std::clamp(hydrosphere * liquidWaterFactor * atmosphereFactor * climateVariation * 2.4, 0.0, 8.0);
+}
+
 } // namespace
 
 StarSystemGenerator::StarSystemGenerator(u64 universeSeed)
@@ -108,6 +156,14 @@ StarSystem StarSystemGenerator::generate(const GeneratedStar& primary) const {
     planet.meanSurfaceTemperatureKelvin = temperature;
     planet.hydrosphereFraction = hydrosphereFor(type, rng);
     planet.atmosphereSurfaceDensity = atmosphereDensityFor(type, massEarth, rng);
+    planet.precipitationMetersPerYear = precipitationFor(
+      type,
+      temperature,
+      planet.hydrosphereFraction,
+      planet.atmosphereSurfaceDensity,
+      rng);
+    planet.crustSilicateFraction = silicateFractionFor(type, rng);
+    planet.surfaceIceFraction = iceFractionFor(type, temperature, planet.hydrosphereFraction, rng);
     planet.terrainSeed = hashCombine(planet.id, 0x7E44A11ull);
     planet.orbit = {
       orbitAu * units::astronomicalUnit,
@@ -127,4 +183,3 @@ StarSystem StarSystemGenerator::generate(const GeneratedStar& primary) const {
 }
 
 } // namespace oc
-

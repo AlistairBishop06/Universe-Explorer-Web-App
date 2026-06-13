@@ -92,6 +92,9 @@ struct PlanetDescription {
   double meanSurfaceTemperatureKelvin{288.0};
   double atmosphereSurfaceDensity{1.0};
   double hydrosphereFraction{0.0};
+  double precipitationMetersPerYear{0.0};
+  double crustSilicateFraction{0.7};
+  double surfaceIceFraction{0.0};
   u64 terrainSeed{};
   OrbitalElements orbit{};
 };

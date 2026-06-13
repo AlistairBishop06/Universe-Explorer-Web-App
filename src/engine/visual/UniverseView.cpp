@@ -2,6 +2,8 @@
 
 #include "engine/math/Hash.hpp"
 #include "engine/math/Noise.hpp"
+#include "engine/terrain/PlanetHeightfield.hpp"
+#include "engine/visual/SurfaceExplorerRenderer.hpp"
 #include "engine/math/Units.hpp"
 #include "engine/physics/Orbit.hpp"
 
@@ -150,26 +152,6 @@ bool pointInRect(int px, int py, int x, int y, int width, int height) {
   return px >= x && py >= y && px < x + width && py < y + height;
 }
 
-u32 terrainBaseColor(PlanetType type) {
-  switch (type) {
-  case PlanetType::Ocean:
-    return 0x2f78b7u;
-  case PlanetType::Desert:
-    return 0xb8894bu;
-  case PlanetType::Ice:
-    return 0xb8dce8u;
-  case PlanetType::Lava:
-    return 0x653328u;
-  case PlanetType::Terrestrial:
-    return 0x3f7d4bu;
-  case PlanetType::GasGiant:
-  case PlanetType::IceGiant:
-    return 0x9c9fb0u;
-  default:
-    return 0x68645du;
-  }
-}
-
 } // namespace
 
 const char* explorerScaleBandName(ExplorerScaleBand band) {
@@ -210,7 +192,16 @@ void UniverseView::update(double deltaSeconds, const VisualInput& input) {
   }
 
   if (!timePaused_) {
-    simulationTimeSeconds_ += deltaSeconds * units::secondsPerDay * 16.0;
+    const ExplorerScaleBand timeScaleBand = traveling_ ? travelTargetBand_ : scaleBand_;
+    const double simulationRate =
+      timeScaleBand == ExplorerScaleBand::Universe || timeScaleBand == ExplorerScaleBand::Galaxy
+        ? units::secondsPerDay * 16.0 :
+      timeScaleBand == ExplorerScaleBand::StarSystem
+        ? 21'600.0 :
+      timeScaleBand == ExplorerScaleBand::PlanetaryOrbit
+        ? 600.0 :
+      1.0;
+    simulationTimeSeconds_ += deltaSeconds * simulationRate;
   }
 
   updateProximitySelection();
@@ -249,11 +240,14 @@ void UniverseView::update(double deltaSeconds, const VisualInput& input) {
 
 const SoftwareFrame& UniverseView::render(u32 width, u32 height) {
   resizeFrame(width, height);
+  frame_.overlayRects.clear();
   frame_.text.clear();
   projection_ = {width, height, 1.0471975512, 0.05};
 
   if (scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) {
-    drawAtmosphereAndSurfaceView();
+    if (!gpuSurfaceEnabled_) {
+      drawAtmosphereSurfaceFallback();
+    }
   } else if (scaleBand_ == ExplorerScaleBand::Universe) {
     clearBackground();
     drawUniverseGrid();
@@ -341,7 +335,7 @@ void UniverseView::updateCamera(double deltaSeconds, const VisualInput& input) {
   pitchRadians_ += input.lookPitchAxis * keyLookSpeed * deltaSeconds;
   pitchRadians_ = std::clamp(pitchRadians_, -1.48, 1.48);
 
-  const CameraBasis basis = makeCameraBasis(yawRadians_, pitchRadians_);
+  const CameraBasis basis = currentCameraBasis();
   double bandBaseSpeed =
     scaleBand_ == ExplorerScaleBand::Universe ? 3'000'000.0 * units::lightYear :
     scaleBand_ == ExplorerScaleBand::Galaxy ? 3200.0 * units::lightYear :
@@ -364,22 +358,19 @@ void UniverseView::updateCamera(double deltaSeconds, const VisualInput& input) {
   } else if (scaleBand_ == ExplorerScaleBand::PlanetaryOrbit && std::isfinite(nearestPlanetDistanceMeters_)) {
     bandBaseSpeed = std::clamp(nearestPlanetDistanceMeters_ * 0.18, 5.0 * units::kilometer, 0.02 * units::astronomicalUnit);
   } else if (scaleBand_ == ExplorerScaleBand::Atmosphere && std::isfinite(selectedPlanetAltitudeMeters_)) {
-    bandBaseSpeed = std::clamp(std::max(500.0, selectedPlanetAltitudeMeters_) * 0.24, 80.0, 30.0 * units::kilometer);
+    bandBaseSpeed = std::clamp(std::max(400.0, selectedPlanetAltitudeMeters_) * 0.35, 120.0, 80.0 * units::kilometer);
   } else if (scaleBand_ == ExplorerScaleBand::Surface) {
-    bandBaseSpeed = std::clamp(18.0 + selectedPlanetAltitudeMeters_ * 0.015, 12.0, 120.0);
+    bandBaseSpeed = std::clamp(45.0 + selectedPlanetAltitudeMeters_ * 0.08, 25.0, 900.0);
   }
 
   movementSpeedMetersPerSecond_ = bandBaseSpeed * speedScale_ * (input.fast ? 8.0 : 1.0);
 
   Vec3d move;
   if (scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) {
-    const Vec3d up = selectedPlanetUp();
-    const Vec3d tangentForward = safeNormalized(basis.forward - up * dot(basis.forward, up), basis.forward);
-    const Vec3d tangentRight = safeNormalized(basis.right - up * dot(basis.right, up), basis.right);
     move =
-      tangentForward * input.moveForward +
-      tangentRight * input.moveRight +
-      up * input.moveUp;
+      basis.forward * input.moveForward +
+      basis.right * input.moveRight +
+      selectedPlanetUp() * input.moveUp;
   } else {
     move =
       basis.forward * input.moveForward +
@@ -399,6 +390,32 @@ void UniverseView::updateTravel(double deltaSeconds) {
     return;
   }
 
+  if (const PlanetDescription* planetDescription = selectedPlanet();
+      planetDescription &&
+      (travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ||
+       travelTargetBand_ == ExplorerScaleBand::Atmosphere ||
+       travelTargetBand_ == ExplorerScaleBand::Surface)) {
+    const UniversalPosition star = selectedStarPosition();
+    const UniversalPosition planet = selectedPlanetPosition();
+    const Vec3d approachDirection = safeNormalized(
+      planetTravelDirection_,
+      safeNormalized(coordinates_.cameraRelativeMeters(star, planet), {1.0, 0.0, 0.0}));
+    const double radius = planetDescription->radiusMeters;
+
+    if (travelTargetBand_ == ExplorerScaleBand::Atmosphere) {
+      travelTarget_ = offsetPosition(
+        planet,
+        approachDirection * (radius + selectedPlanetAtmosphereHeightMeters() * 0.55));
+    } else if (travelTargetBand_ == ExplorerScaleBand::Surface) {
+      const double terrainHeight = selectedPlanetTerrainHeightMeters(approachDirection);
+      travelTarget_ = offsetPosition(planet, approachDirection * (radius + terrainHeight + 180.0));
+    } else {
+      travelTarget_ = offsetPosition(
+        planet,
+        approachDirection * radius * 10.0 + Vec3d{0.0, radius * 3.5, 0.0});
+    }
+  }
+
   const Vec3d relative = coordinates_.cameraRelativeMeters(travelTarget_, cameraPosition_);
   const double distance = lengthOrZero(relative);
   const double tolerance =
@@ -407,12 +424,15 @@ void UniverseView::updateTravel(double deltaSeconds) {
     travelTargetBand_ == ExplorerScaleBand::StarSystem ? 0.02 * units::astronomicalUnit :
     travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ? std::max(100'000.0, selectedPlanet() ? selectedPlanet()->radiusMeters * 0.04 : 100'000.0) :
     travelTargetBand_ == ExplorerScaleBand::Atmosphere ? 2'000.0 :
-    8.0;
+    25.0;
 
   if (distance <= tolerance) {
     cameraPosition_ = coordinates_.normalize(travelTarget_);
     traveling_ = false;
     scaleBand_ = travelTargetBand_;
+    if (scaleBand_ == ExplorerScaleBand::Surface) {
+      pitchRadians_ = -0.22;
+    }
     return;
   }
 
@@ -422,8 +442,8 @@ void UniverseView::updateTravel(double deltaSeconds) {
     travelTargetBand_ == ExplorerScaleBand::StarSystem ? 1.45 :
     travelTargetBand_ == ExplorerScaleBand::PlanetaryOrbit ? 2.0 :
     travelTargetBand_ == ExplorerScaleBand::Atmosphere ? 2.8 :
-    3.4;
-  const double fraction = std::clamp(1.0 - std::exp(-travelRate * deltaSeconds), 0.0, 0.24);
+    5.0;
+  const double fraction = std::clamp(1.0 - std::exp(-travelRate * deltaSeconds), 0.0, 0.32);
   cameraPosition_ = coordinates_.translated(cameraPosition_, relative * fraction);
   orientToward(travelTarget_, 0.08);
 }
@@ -435,9 +455,10 @@ void UniverseView::updateProximitySelection() {
 
   if (nearestGalaxy != std::numeric_limits<std::size_t>::max()) {
     const bool shouldResolveNearest =
-      !activeGalaxyValid_ ||
-      nearestGalaxyDistance < 1'200'000.0 * units::lightYear ||
-      activeGalaxyCatalogIndex_ >= snapshot_.galaxyCatalog.size();
+      !traveling_ &&
+      (!activeGalaxyValid_ ||
+       nearestGalaxyDistance < 1'200'000.0 * units::lightYear ||
+       activeGalaxyCatalogIndex_ >= snapshot_.galaxyCatalog.size());
 
     if (shouldResolveNearest && nearestGalaxy != activeGalaxyCatalogIndex_) {
       resolveActiveGalaxy(nearestGalaxy);
@@ -450,9 +471,10 @@ void UniverseView::updateProximitySelection() {
 
   if (nearestStar != std::numeric_limits<std::size_t>::max()) {
     const bool shouldResolveNearest =
-      !activeSystemValid_ ||
-      nearestStarDistance < 120.0 * units::lightYear ||
-      activeStarCatalogIndex_ >= snapshot_.starCatalog.size();
+      !traveling_ &&
+      (!activeSystemValid_ ||
+       nearestStarDistance < 120.0 * units::lightYear ||
+       activeStarCatalogIndex_ >= snapshot_.starCatalog.size());
 
     if (shouldResolveNearest && nearestStar != activeStarCatalogIndex_) {
       resolveActiveSystem(nearestStar);
@@ -467,6 +489,7 @@ void UniverseView::updateProximitySelection() {
       nearestPlanetDistanceMeters_ = nearestPlanetDistance;
 
       const bool shouldSelectNearestPlanet =
+        !traveling_ &&
         nearestPlanet != std::numeric_limits<std::size_t>::max() &&
         (scaleBand_ == ExplorerScaleBand::PlanetaryOrbit ||
          nearestPlanetDistance < 0.4 * units::astronomicalUnit ||
@@ -491,8 +514,8 @@ void UniverseView::updatePlanetaryAltitudeConstraints() {
   const Vec3d up = selectedPlanetUp();
   selectedPlanetTerrainHeightMeters_ = selectedPlanetTerrainHeightMeters(up);
   const double minClearance =
-    scaleBand_ == ExplorerScaleBand::Surface ? 2.0 :
-    scaleBand_ == ExplorerScaleBand::Atmosphere ? 8.0 :
+    scaleBand_ == ExplorerScaleBand::Surface ? 12.0 :
+    scaleBand_ == ExplorerScaleBand::Atmosphere ? 30.0 :
     0.0;
 
   if (selectedPlanetAltitudeMeters_ < minClearance) {
@@ -576,16 +599,21 @@ void UniverseView::startTravelToBand(ExplorerScaleBand requestedBand) {
 
   const UniversalPosition star = selectedStarPosition();
   const UniversalPosition planet = selectedPlanetPosition();
-  const Vec3d starToPlanet = safeNormalized(coordinates_.cameraRelativeMeters(planet, star), {1.0, 0.0, 0.0});
+  const Vec3d planetToStar = safeNormalized(coordinates_.cameraRelativeMeters(star, planet), {1.0, 0.0, 0.0});
+  const Vec3d planetToCamera = safeNormalized(
+    coordinates_.cameraRelativeMeters(cameraPosition_, planet),
+    planetToStar);
+  planetTravelDirection_ = safeNormalized(planetToCamera + planetToStar * 0.35, planetToCamera);
+  const Vec3d approachDirection = planetTravelDirection_;
   const double radius = selectedPlanet()->radiusMeters;
 
   if (requestedBand == ExplorerScaleBand::Atmosphere) {
-    travelTarget_ = offsetPosition(planet, starToPlanet * (radius + selectedPlanetAtmosphereHeightMeters() * 0.55));
+    travelTarget_ = offsetPosition(planet, approachDirection * (radius + selectedPlanetAtmosphereHeightMeters() * 0.55));
   } else if (requestedBand == ExplorerScaleBand::Surface) {
-    const double terrainHeight = selectedPlanetTerrainHeightMeters(starToPlanet);
-    travelTarget_ = offsetPosition(planet, starToPlanet * (radius + terrainHeight + 2.0));
+    const double terrainHeight = selectedPlanetTerrainHeightMeters(approachDirection);
+    travelTarget_ = offsetPosition(planet, approachDirection * (radius + terrainHeight + 180.0));
   } else {
-    travelTarget_ = offsetPosition(planet, starToPlanet * radius * 10.0 + Vec3d{0.0, radius * 3.5, 0.0});
+    travelTarget_ = offsetPosition(planet, approachDirection * radius * 10.0 + Vec3d{0.0, radius * 3.5, 0.0});
   }
   traveling_ = true;
   orientToward(planet, 1.0);
@@ -797,28 +825,34 @@ double UniverseView::selectedPlanetTerrainHeightMeters(const Vec3d& unitPosition
     return 0.0;
   }
 
-  if (planet->type == PlanetType::GasGiant || planet->type == PlanetType::IceGiant) {
-    return 0.0;
-  }
-
-  const u64 seed = planet->terrainSeed;
-  const double continents = fbmNoise3D(unitPosition * 1.8, seed, 5, 2.03, 0.52);
-  const double ridges = fbmNoise3D(unitPosition * 12.0, hashCombine(seed, 1), 6, 2.1, 0.48);
-  const double detail = fbmNoise3D(unitPosition * 90.0, hashCombine(seed, 2), 4, 2.0, 0.45);
-  const double landMask = std::clamp((continents + 0.18) / 0.4, 0.0, 1.0);
-  const double mountainMask = std::clamp((ridges - 0.28) / 0.44, 0.0, 1.0);
-  const double oceanFloor = -3200.0 * (1.0 - landMask);
-  const double plains = landMask * continents * 2400.0;
-  const double mountains = mountainMask * 7200.0;
-  return oceanFloor + plains + mountains + detail * 90.0;
+  return planetHeightMeters(unitPosition, *planet);
 }
 
 Vec3d UniverseView::cameraRelativeMeters(const UniversalPosition& position) const {
   return coordinates_.cameraRelativeMeters(position, cameraPosition_);
 }
 
+CameraBasis UniverseView::currentCameraBasis() const {
+  if ((scaleBand_ == ExplorerScaleBand::Atmosphere || scaleBand_ == ExplorerScaleBand::Surface) && selectedPlanet()) {
+    return planetLocalCameraBasis(selectedPlanetUp());
+  }
+  return makeCameraBasis(yawRadians_, pitchRadians_);
+}
+
+CameraBasis UniverseView::planetLocalCameraBasis(const Vec3d& up) const {
+  const Vec3d localUp = safeNormalized(up, {0.0, 1.0, 0.0});
+  const Vec3d reference = std::abs(localUp.y) < 0.88 ? Vec3d{0.0, 1.0, 0.0} : Vec3d{0.0, 0.0, 1.0};
+  const Vec3d east = safeNormalized(cross(reference, localUp), {1.0, 0.0, 0.0});
+  const Vec3d north = safeNormalized(cross(localUp, east), {0.0, 0.0, 1.0});
+  const Vec3d horizontal = safeNormalized(north * std::cos(yawRadians_) + east * std::sin(yawRadians_), north);
+  const double cosPitch = std::cos(pitchRadians_);
+  const Vec3d forward = safeNormalized(horizontal * cosPitch + localUp * std::sin(pitchRadians_), horizontal);
+  const Vec3d right = safeNormalized(cross(localUp, forward), east);
+  return {forward, right, safeNormalized(cross(forward, right), localUp)};
+}
+
 UniverseView::BodyRenderPoint UniverseView::projectBody(const UniversalPosition& position, double radiusMeters, double minimumPixels, double maximumPixels) const {
-  const ProjectedPoint3D projected = projectCameraRelative(cameraRelativeMeters(position), makeCameraBasis(yawRadians_, pitchRadians_), projection_);
+  const ProjectedPoint3D projected = projectCameraRelative(cameraRelativeMeters(position), currentCameraBasis(), projection_);
   if (!projected.visible) {
     return {};
   }
@@ -867,6 +901,51 @@ void UniverseView::clearBackground() {
   }
 }
 
+bool UniverseView::buildSurfaceScene(SurfaceExplorerScene& scene) const {
+  if (scaleBand_ != ExplorerScaleBand::Atmosphere && scaleBand_ != ExplorerScaleBand::Surface) {
+    return false;
+  }
+
+  const PlanetDescription* planet = selectedPlanet();
+  const StarSystem* system = selectedSystem();
+  if (!planet || !system) {
+    return false;
+  }
+
+  const CameraBasis basis = currentCameraBasis();
+  scene.planet = planet;
+  scene.starClass = system->primary.spectralClass;
+  scene.starLuminositySolar = system->primary.luminositySolar;
+  scene.planetCenterMeters = cameraRelativeMeters(selectedPlanetPosition());
+  scene.sunDirection = safeNormalized(cameraRelativeMeters(selectedStarPosition()), {0.0, 0.35, 1.0});
+  scene.cameraBasis = basis;
+  scene.projection = projection_;
+  scene.atmosphereHeightMeters = selectedPlanetAtmosphereHeightMeters();
+  scene.altitudeMeters = std::max(0.0, selectedPlanetAltitudeMeters_);
+  scene.surfaceBand = scaleBand_ == ExplorerScaleBand::Surface;
+  return true;
+}
+
+void UniverseView::drawAtmosphereSurfaceFallback() {
+  const int width = static_cast<int>(frame_.width);
+  const int height = static_cast<int>(frame_.height);
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  const u32 sky = scaleBand_ == ExplorerScaleBand::Surface ? 0x1a2e45u : 0x2a4f72u;
+  for (int y = 0; y < height; ++y) {
+    const double t = static_cast<double>(y) / static_cast<double>(std::max(1, height - 1));
+    const u32 color = scaleColor(sky, 0.55 + t * 0.45);
+    const std::size_t row = static_cast<std::size_t>(y) * frame_.width;
+    for (int x = 0; x < width; ++x) {
+      frame_.pixelsRgb[row + static_cast<std::size_t>(x)] = color;
+    }
+  }
+
+  addText(18, 18, 0xd7edfcu, "Planetary view requires Vulkan. Rebuild with Vulkan SDK or run without --software.");
+}
+
 void UniverseView::drawAtmosphereAndSurfaceView() {
   const PlanetDescription* planet = selectedPlanet();
   const StarSystem* system = selectedSystem();
@@ -874,129 +953,9 @@ void UniverseView::drawAtmosphereAndSurfaceView() {
     return;
   }
 
-  const double atmosphereHeight = std::max(1.0, selectedPlanetAtmosphereHeightMeters());
-  const double altitude = std::max(0.0, selectedPlanetAltitudeMeters_);
-  const double atmosphereAmount = std::clamp(1.0 - altitude / atmosphereHeight, 0.0, 1.0);
-  const bool nearSurface = scaleBand_ == ExplorerScaleBand::Surface;
-  const int width = static_cast<int>(frame_.width);
-  const int height = static_cast<int>(frame_.height);
-  if (width <= 0 || height <= 0) {
-    return;
-  }
-
-  auto writeSolidRect = [this, width, height](int x0, int y0, int x1, int y1, u32 color) {
-    x0 = std::clamp(x0, 0, width);
-    x1 = std::clamp(x1, 0, width);
-    y0 = std::clamp(y0, 0, height);
-    y1 = std::clamp(y1, 0, height);
-    for (int y = y0; y < y1; ++y) {
-      const std::size_t row = static_cast<std::size_t>(y) * frame_.width;
-      for (int x = x0; x < x1; ++x) {
-        frame_.pixelsRgb[row + static_cast<std::size_t>(x)] = color;
-      }
-    }
-  };
-
-  const int horizonY = std::clamp(
-    static_cast<int>(std::lround(static_cast<double>(height) * (nearSurface ? 0.55 : 0.50) + pitchRadians_ * height * 0.55)),
-    height / 5,
-    (height * 9) / 10);
-
-  const u32 zenith = planet->atmosphereSurfaceDensity > 0.08
-    ? scaleColor(0x2f7ec4u, 0.35 + atmosphereAmount * 0.85)
-    : 0x07111du;
-  const u32 horizon = planet->atmosphereSurfaceDensity > 0.08
-    ? scaleColor(0xb9d9f2u, 0.45 + atmosphereAmount * 0.55)
-    : 0x1a2230u;
-  const u32 groundBase = terrainBaseColor(planet->type);
-
-  for (int y = 0; y < height; ++y) {
-    const double t = y < horizonY
-      ? static_cast<double>(y) / static_cast<double>(std::max(1, horizonY))
-      : 1.0 + static_cast<double>(y - horizonY) / static_cast<double>(std::max(1, height - horizonY)) * 0.18;
-    const double clamped = std::clamp(t, 0.0, 1.0);
-    const u8 r = static_cast<u8>(std::lerp(red(zenith), red(horizon), clamped));
-    const u8 g = static_cast<u8>(std::lerp(green(zenith), green(horizon), clamped));
-    const u8 b = static_cast<u8>(std::lerp(blue(zenith), blue(horizon), clamped));
-    const u32 color = y < horizonY ? rgb(r, g, b) : scaleColor(horizon, 0.86);
-    const std::size_t row = static_cast<std::size_t>(y) * frame_.width;
-    for (int x = 0; x < width; ++x) {
-      frame_.pixelsRgb[row + static_cast<std::size_t>(x)] = color;
-    }
-  }
-
-  const CameraBasis basis = makeCameraBasis(yawRadians_, pitchRadians_);
-  const Vec3d up = selectedPlanetUp();
-  const Vec3d tangentForward = safeNormalized(basis.forward - up * dot(basis.forward, up), {0.0, 0.0, 1.0});
-  const Vec3d tangentRight = safeNormalized(cross(tangentForward, up), {1.0, 0.0, 0.0});
-  const double altitudeScale = std::clamp(altitude / std::max(1.0, atmosphereHeight), 0.0, 1.0);
-
-  const int blockSize = nearSurface
-    ? std::max(5, std::max(width / 180, height / 110))
-    : std::max(6, std::max(width / 170, height / 100));
-  const int columns = std::max(1, (width + blockSize - 1) / blockSize);
-  const int rows = std::max(1, (height + blockSize - 1) / blockSize);
-
-  std::vector<int> ridge(static_cast<std::size_t>(columns), horizonY);
-  for (int col = 0; col < columns; ++col) {
-    const int x = std::min(width - 1, col * blockSize + blockSize / 2);
-    const double sx = (static_cast<double>(x) / static_cast<double>(std::max(1, width - 1)) - 0.5) * 2.0;
-    const Vec3d sampleUnit = safeNormalized(up + tangentRight * (sx * 0.055) + tangentForward * 0.035, up);
-    const double mountain = fbmNoise3D(sampleUnit * 36.0, hashCombine(planet->terrainSeed, 91), 5, 2.0, 0.52);
-    const double ridgePixels = (nearSurface ? 42.0 : 22.0) * (0.45 + atmosphereAmount) * std::max(0.0, mountain);
-    ridge[static_cast<std::size_t>(col)] = std::clamp(static_cast<int>(std::lround(horizonY - ridgePixels)), 0, height - 1);
-  }
-
-  for (int rowBlock = 0; rowBlock < rows; ++rowBlock) {
-    const int y0 = rowBlock * blockSize;
-    const int y1 = std::min(height, y0 + blockSize);
-    const int sampleY = std::min(height - 1, y0 + blockSize / 2);
-
-    for (int col = 0; col < columns; ++col) {
-      const int x0 = col * blockSize;
-      const int x1 = std::min(width, x0 + blockSize);
-      const int sampleX = std::min(width - 1, x0 + blockSize / 2);
-      const int ridgeY = ridge[static_cast<std::size_t>(col)];
-      if (y1 <= ridgeY) {
-        continue;
-      }
-
-      const int fillY0 = std::max(y0, ridgeY);
-      const double depth = static_cast<double>(sampleY - ridgeY) / static_cast<double>(std::max(1, height - ridgeY));
-      const double sx = (static_cast<double>(sampleX) / static_cast<double>(std::max(1, width - 1)) - 0.5) * 2.0;
-      const Vec3d sampleUnit = safeNormalized(
-        up +
-          tangentRight * (sx * (0.018 + depth * 0.075)) +
-          tangentForward * (0.02 + depth * (nearSurface ? 0.16 : 0.08)),
-        up);
-      const double roughness = fbmNoise3D(sampleUnit * (nearSurface ? 420.0 : 160.0), hashCombine(planet->terrainSeed, 73), 4, 2.1, 0.5);
-      const double shade = std::clamp(0.42 + std::max(0.0, depth) * 0.5 + roughness * 0.18 - altitudeScale * 0.16, 0.18, 1.12);
-      writeSolidRect(x0, fillY0, x1, y1, scaleColor(groundBase, shade));
-    }
-  }
-
-  if (planet->atmosphereSurfaceDensity > 0.08) {
-    drawRect(0, horizonY - 14, width, 28, 0xd6ecffu, static_cast<u8>(std::clamp(atmosphereAmount * 60.0, 8.0, 60.0)));
-  }
-
-  const ProjectedPoint3D starPoint = projectCameraRelative(
-    cameraRelativeMeters(selectedStarPosition()),
-    basis,
-    projection_);
-  if (starPoint.visible) {
-    const int sunRadius = static_cast<int>(std::clamp(10.0 + system->primary.luminositySolar * 2.0, 8.0, 24.0));
-    const u32 color = starColor(system->primary.spectralClass);
-    drawAtmosphereGlow(starPoint.x, starPoint.y, sunRadius * 3, color, 48);
-    drawFilledCircle(starPoint.x, starPoint.y, sunRadius, color, 245);
-  }
-
-  if (nearSurface) {
-    const int crossX = width / 2;
-    const int crossY = height / 2;
-    drawLine(crossX - 10, crossY, crossX - 3, crossY, 0xd7edfcu, 120);
-    drawLine(crossX + 3, crossY, crossX + 10, crossY, 0xd7edfcu, 120);
-    drawLine(crossX, crossY - 10, crossX, crossY - 3, 0xd7edfcu, 120);
-    drawLine(crossX, crossY + 3, crossX, crossY + 10, 0xd7edfcu, 120);
+  SurfaceExplorerScene scene;
+  if (buildSurfaceScene(scene)) {
+    renderSurfaceExplorerView(frame_, scene);
   }
 }
 
@@ -1245,7 +1204,7 @@ void UniverseView::drawHud() {
     const int infoWidth = std::min<int>(430, static_cast<int>(frame_.width) - 36);
     const int infoX = std::max<int>(18, static_cast<int>(frame_.width) - infoWidth - 22);
     const int infoY = 18;
-    drawRect(infoX, infoY, infoWidth, 134, 0x07111du, 204);
+    drawRect(infoX, infoY, infoWidth, 156, 0x07111du, 204);
     drawRect(infoX, infoY, infoWidth, 1, 0x335477u, 190);
     addText(infoX + 16, infoY + 14, 0xf3f7ffu, planet->name + "  " + planetTypeName(planet->type));
     addText(infoX + 16, infoY + 38, 0xb9d0e6u, "Radius " + formatDistanceMeters(planet->radiusMeters) +
@@ -1253,7 +1212,9 @@ void UniverseView::drawHud() {
     addText(infoX + 16, infoY + 60, 0xb9d0e6u, "Temperature " + formatFixed(planet->meanSurfaceTemperatureKelvin, 0) +
       " K  atmosphere " + formatFixed(planet->atmosphereSurfaceDensity, 2));
     addText(infoX + 16, infoY + 82, 0xb9d0e6u, "Hydrosphere " + formatFixed(planet->hydrosphereFraction * 100.0, 0) +
-      "%  terrain seed " + std::to_string(planet->terrainSeed));
+      "%  precipitation " + formatFixed(planet->precipitationMetersPerYear, 2) + " m/y");
+    addText(infoX + 16, infoY + 104, 0xb9d0e6u, "Silicate crust " + formatFixed(planet->crustSilicateFraction * 100.0, 0) +
+      "%  surface ice " + formatFixed(planet->surfaceIceFraction * 100.0, 0) + "%");
   }
 }
 
@@ -1367,6 +1328,7 @@ void UniverseView::drawLine(int x0, int y0, int x1, int y1, u32 color, u8 alpha)
 }
 
 void UniverseView::drawRect(int x, int y, int width, int height, u32 color, u8 alpha) {
+  frame_.overlayRects.push_back({x, y, width, height, color, alpha});
   const int x0 = std::max(0, x);
   const int y0 = std::max(0, y);
   const int x1 = std::min(static_cast<int>(frame_.width), x + width);

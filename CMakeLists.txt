@@ -27,6 +27,14 @@ target_link_libraries(observable_explorer
   PRIVATE observable_engine
 )
 
+if (OC_ENABLE_VULKAN AND TARGET oc_shaders)
+  add_custom_command(TARGET observable_explorer POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:observable_explorer>/shaders"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_PLANET_SURFACE_VERT_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/planet_surface.vert.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OC_PLANET_SURFACE_FRAG_SPV}" "$<TARGET_FILE_DIR:observable_explorer>/shaders/planet_surface.frag.spv"
+  )
+endif()
+
 if (OC_BUILD_TESTS)
   enable_testing()
   add_executable(observable_core_tests

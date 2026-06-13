@@ -15,9 +15,18 @@ bool argEquals(char* arg, std::string_view expected) {
 int main(int argc, char** argv) {
   oc::ApplicationConfig config;
 
+#if OC_ENABLE_VULKAN
+  config.preferVulkanVisual = true;
+  config.renderer.backend = oc::RendererBackend::Vulkan;
+#endif
+
   for (int i = 1; i < argc; ++i) {
     if (argEquals(argv[i], "--vulkan")) {
+      config.preferVulkanVisual = true;
       config.renderer.backend = oc::RendererBackend::Vulkan;
+    } else if (argEquals(argv[i], "--software")) {
+      config.preferVulkanVisual = false;
+      config.renderer.backend = oc::RendererBackend::Null;
     } else if (argEquals(argv[i], "--headless")) {
       config.visual = false;
     } else if (argEquals(argv[i], "--stars") && i + 1 < argc) {

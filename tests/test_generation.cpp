@@ -1,6 +1,7 @@
 #include "engine/math/Coordinate.hpp"
 #include "engine/math/Units.hpp"
 #include "engine/physics/Orbit.hpp"
+#include "engine/terrain/PlanetHeightfield.hpp"
 #include "engine/terrain/PlanetTerrain.hpp"
 #include "engine/universe/GalaxyGenerator.hpp"
 #include "engine/universe/StarSystemGenerator.hpp"
@@ -40,7 +41,12 @@ int main() {
 
   oc::StarSystemGenerator systems(42);
   const oc::StarSystem system = systems.generate(a);
+  const oc::StarSystem repeatedSystem = systems.generate(a);
   assert(!system.planets.empty());
+  assert(system.planets.size() == repeatedSystem.planets.size());
+  assert(system.planets.front().precipitationMetersPerYear == repeatedSystem.planets.front().precipitationMetersPerYear);
+  assert(system.planets.front().crustSilicateFraction == repeatedSystem.planets.front().crustSilicateFraction);
+  assert(system.planets.front().surfaceIceFraction == repeatedSystem.planets.front().surfaceIceFraction);
 
   const oc::Vec3d orbitPosition = oc::positionFromOrbitalElements(system.planets.front().orbit, 10'000.0);
   assert(oc::allFinite(orbitPosition));
@@ -51,6 +57,30 @@ int main() {
   const oc::TerrainPatch patch = terrain.generatePatch(keys.front(), 4);
   assert(patch.samples.size() == 16);
   assert(std::isfinite(patch.samples.front().heightMeters));
+
+  oc::PlanetDescription dryPlanet;
+  dryPlanet.type = oc::PlanetType::Terrestrial;
+  dryPlanet.radiusMeters = oc::units::earthRadiusMeters;
+  dryPlanet.massKg = oc::units::earthMassKg;
+  dryPlanet.meanSurfaceTemperatureKelvin = 305.0;
+  dryPlanet.atmosphereSurfaceDensity = 0.7;
+  dryPlanet.hydrosphereFraction = 0.05;
+  dryPlanet.precipitationMetersPerYear = 0.03;
+  dryPlanet.crustSilicateFraction = 0.78;
+  dryPlanet.terrainSeed = 99;
+
+  oc::PlanetDescription wetPlanet = dryPlanet;
+  wetPlanet.hydrosphereFraction = 0.72;
+  wetPlanet.precipitationMetersPerYear = 2.4;
+
+  const oc::PlanetTerrainProfile dryProfile = oc::derivePlanetTerrainProfile(dryPlanet);
+  const oc::PlanetTerrainProfile wetProfile = oc::derivePlanetTerrainProfile(wetPlanet);
+  assert(wetProfile.erosion > dryProfile.erosion);
+  assert(wetProfile.reliefScaleMeters < dryProfile.reliefScaleMeters);
+  const oc::PlanetHeightSample terrainSampleA = oc::samplePlanetHeightfield({0.2, 0.9, 0.3}, wetPlanet);
+  const oc::PlanetHeightSample terrainSampleB = oc::samplePlanetHeightfield({0.2, 0.9, 0.3}, wetPlanet);
+  assert(terrainSampleA.heightMeters == terrainSampleB.heightMeters);
+  assert(terrainSampleA.moisture == terrainSampleB.moisture);
 
   const oc::CameraBasis basis = oc::makeCameraBasis(0.0, 0.0);
   const oc::PerspectiveProjection projection{1280, 720, 1.0471975512, 0.1};

@@ -379,4 +379,49 @@ WindowSize NativeWindow::clientSize() const {
   return {1, 1};
 }
 
+void* NativeWindow::nativeHandle() const {
+#if defined(_WIN32)
+  return impl_ ? static_cast<void*>(impl_->hwnd) : nullptr;
+#else
+  return nullptr;
+#endif
+}
+
+void NativeWindow::presentOverlay(const SoftwareFrame& frame) {
+#if defined(_WIN32)
+  if (!impl_->hwnd || frame.text.empty()) {
+    return;
+  }
+
+  HDC hdc = GetDC(impl_->hwnd);
+  if (!hdc) {
+    return;
+  }
+
+  SetBkMode(hdc, TRANSPARENT);
+  if (impl_->font) {
+    SelectObject(hdc, impl_->font);
+  }
+  for (const SoftwareRect& overlay : frame.overlayRects) {
+    RECT rect{
+      overlay.x,
+      overlay.y,
+      overlay.x + overlay.width,
+      overlay.y + overlay.height
+    };
+    HBRUSH brush = CreateSolidBrush(colorRefFromRgb(overlay.colorRgb));
+    FillRect(hdc, &rect, brush);
+    DeleteObject(brush);
+  }
+  for (const SoftwareText& text : frame.text) {
+    SetTextColor(hdc, colorRefFromRgb(text.colorRgb));
+    TextOutA(hdc, text.x, text.y, text.text.c_str(), static_cast<int>(text.text.size()));
+  }
+
+  ReleaseDC(impl_->hwnd, hdc);
+#else
+  (void)frame;
+#endif
+}
+
 } // namespace oc
